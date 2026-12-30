@@ -354,13 +354,6 @@ export class ApartmentScene {
       }
 
       // Baseboard trim (0.08 m tall, crisp white — iconic for SideReach & MopExtend close-ups!)
-      const bbGeo = this.track(
-        new THREE.BoxGeometry(
-          alongX ? w : d + 0.016,
-          0.08,
-          alongX ? d + 0.016 : w,
-        ),
-      );
       const bb = new THREE.Mesh(
         this.track(
           new THREE.BoxGeometry(
@@ -371,7 +364,6 @@ export class ApartmentScene {
         ),
         baseMat,
       );
-      bbGeo.dispose();
       bb.position.set(
         (wall.rect.minX + wall.rect.maxX) / 2,
         0.04,

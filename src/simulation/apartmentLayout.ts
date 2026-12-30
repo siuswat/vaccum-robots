@@ -51,7 +51,7 @@ export const ROOMS: RoomDef[] = [
 export const DOCK_CONFIG: DockConfig = {
   x: 1.15,
   wallZ: 0.08,
-  dockedPose: { x: 1.15, z: 0.31, yaw: 0 },
+  dockedPose: { x: 1.15, z: 0.4, yaw: 0 },
   approachPoint: { x: 1.15, z: 1.1 },
   dockBodyRect: { minX: 0.98, minZ: 0.08, maxX: 1.32, maxZ: 0.5 },
 };

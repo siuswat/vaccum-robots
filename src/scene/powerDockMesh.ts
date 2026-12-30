@@ -76,75 +76,106 @@ export class PowerDockMesh {
       }),
     );
 
-    // Main rounded rear tower housing
+    // Upper rounded tower housing hovering above robot bay (y: 0.142..0.590, 4.5cm headroom)
     const towerDepth = 0.32;
+    const bayHeight = 0.142;
+    const upperTowerH = DOCK_HEIGHT - bayHeight;
     const tower = new THREE.Mesh(
-      this.track(new RoundedBoxGeometry(DOCK_WIDTH, DOCK_HEIGHT, towerDepth, 4, 0.022)),
+      this.track(
+        new RoundedBoxGeometry(DOCK_WIDTH, upperTowerH, towerDepth, 4, 0.022),
+      ),
       whiteMat,
     );
-    tower.position.set(0, DOCK_HEIGHT / 2, towerDepth / 2);
+    tower.position.set(0, bayHeight + upperTowerH / 2, towerDepth / 2);
     tower.castShadow = true;
     tower.receiveShadow = true;
     this.group.add(tower);
+
+    // Lower rear spine (local z: 0..0.11 — cleanly behind robot rear edge at local z=0.145)
+    const rearSpine = new THREE.Mesh(
+      this.track(new RoundedBoxGeometry(DOCK_WIDTH, bayHeight + 0.015, 0.11, 3, 0.012)),
+      whiteMat,
+    );
+    rearSpine.position.set(0, (bayHeight + 0.015) / 2, 0.055);
+    rearSpine.castShadow = true;
+    rearSpine.receiveShadow = true;
+    this.group.add(rearSpine);
+
+    // Lower side cheek walls framing recessed bay without intersecting robot circle
+    const cheekThick = 0.016;
+    const cheekDepth = 0.1;
+    for (const sx of [-1, 1]) {
+      const cheek = new THREE.Mesh(
+        this.track(new RoundedBoxGeometry(cheekThick, bayHeight + 0.015, cheekDepth, 2, 0.005)),
+        whiteMat,
+      );
+      cheek.position.set(
+        sx * (DOCK_WIDTH / 2 - cheekThick / 2),
+        (bayHeight + 0.015) / 2,
+        0.11 + cheekDepth / 2,
+      );
+      cheek.castShadow = true;
+      cheek.receiveShadow = true;
+      this.group.add(cheek);
+    }
+
+    // Subtle arched side framing ribs on upper overhang mouth
+    for (const sx of [-1, 1]) {
+      const side = new THREE.Mesh(
+        this.track(new RoundedBoxGeometry(0.018, 0.075, 0.05, 2, 0.006)),
+        whiteMat,
+      );
+      side.position.set(sx * (DOCK_WIDTH / 2 - 0.009), bayHeight + 0.018, towerDepth + 0.01);
+      side.castShadow = true;
+      this.group.add(side);
+    }
 
     // Champagne brushed front dust-bag service cover
     const frontCover = new THREE.Mesh(
       this.track(new RoundedBoxGeometry(DOCK_WIDTH - 0.048, 0.24, 0.018, 3, 0.008)),
       champagneMat,
     );
-    frontCover.position.set(0, 0.34, towerDepth + 0.003);
+    frontCover.position.set(0, 0.35, towerDepth + 0.003);
     frontCover.castShadow = true;
     this.group.add(frontCover);
 
-    // Recessed AceClean™ DryBoard washboard base deck
+    // Flush low-profile AceClean™ DryBoard floor deck & washboard bay (y = 0.005)
     const baseDeck = new THREE.Mesh(
-      this.track(new RoundedBoxGeometry(DOCK_WIDTH, 0.036, DOCK_DEPTH - 0.03, 3, 0.01)),
+      this.track(new RoundedBoxGeometry(DOCK_WIDTH, 0.006, 0.26, 2, 0.002)),
       whiteMat,
     );
-    baseDeck.position.set(0, 0.018, (DOCK_DEPTH - 0.03) / 2);
-    baseDeck.castShadow = true;
+    baseDeck.position.set(0, 0.003, 0.23);
     baseDeck.receiveShadow = true;
     this.group.add(baseDeck);
 
-    // Dark washboard bay insert
+    // Dark washboard bay insert (local z: 0.11..0.35)
     const bayInsert = new THREE.Mesh(
-      this.track(new THREE.BoxGeometry(DOCK_WIDTH - 0.04, 0.018, 0.24)),
+      this.track(new THREE.BoxGeometry(DOCK_WIDTH - 0.036, 0.005, 0.24)),
       darkTrayMat,
     );
-    bayInsert.position.set(0, 0.034, towerDepth * 0.62);
+    bayInsert.position.set(0, 0.005, 0.23);
     bayInsert.receiveShadow = true;
     this.group.add(bayInsert);
 
     // Ribbed DryBoard ridges inside bay
     for (let i = -3; i <= 3; i++) {
       const rib = new THREE.Mesh(
-        this.track(new THREE.BoxGeometry(0.012, 0.012, 0.14)),
+        this.track(new THREE.BoxGeometry(0.012, 0.004, 0.15)),
         whiteMat,
       );
-      rib.position.set(i * 0.032, 0.042, towerDepth * 0.55);
+      rib.position.set(i * 0.032, 0.007, 0.21);
       this.group.add(rib);
     }
 
-    // Gently sloped textured entry ramp
+    // Gently sloped tapered front entry ramp (local z: 0.36..0.47)
     const ramp = new THREE.Mesh(
-      this.track(new RoundedBoxGeometry(DOCK_WIDTH - 0.016, 0.014, 0.11, 2, 0.004)),
+      this.track(new RoundedBoxGeometry(DOCK_WIDTH - 0.012, 0.006, 0.11, 2, 0.002)),
       champagneMat,
     );
-    ramp.position.set(0, 0.015, DOCK_DEPTH - 0.025);
-    ramp.rotation.x = 0.14;
+    ramp.position.set(0, 0.0028, 0.415);
+    ramp.rotation.x = 0.048;
     ramp.receiveShadow = true;
     this.group.add(ramp);
-
-    // Recessed docking overhang hood sides
-    for (const sx of [-1, 1]) {
-      const side = new THREE.Mesh(
-        this.track(new RoundedBoxGeometry(0.028, 0.145, 0.11, 2, 0.008)),
-        whiteMat,
-      );
-      side.position.set(sx * (DOCK_WIDTH / 2 - 0.014), 0.095, towerDepth + 0.035);
-      side.castShadow = true;
-      this.group.add(side);
-    }
 
     // Top dual translucent water tanks (4.5L Clean & 4.0L Used) peeking under lid rim
     const cleanTank = new THREE.Mesh(
@@ -183,7 +214,7 @@ export class PowerDockMesh {
       this.track(new THREE.BoxGeometry(0.09, 0.008, 0.006)),
       this.statusLedMat,
     );
-    ledStrip.position.set(0, 0.485, towerDepth + 0.008);
+    ledStrip.position.set(0, 0.495, towerDepth + 0.008);
     this.group.add(ledStrip);
 
     // Wash bay warm glow strip (activates during 80°C hot-water mop wash & dry)
@@ -199,11 +230,11 @@ export class PowerDockMesh {
       this.track(new THREE.BoxGeometry(0.24, 0.014, 0.01)),
       this.washGlowMat,
     );
-    washStrip.position.set(0, 0.145, towerDepth + 0.004);
+    washStrip.position.set(0, bayHeight + 0.016, towerDepth + 0.004);
     this.group.add(washStrip);
 
     this.washLight = new THREE.PointLight('#fdba74', 0, 1.0, 2);
-    this.washLight.position.set(0, 0.12, towerDepth + 0.06);
+    this.washLight.position.set(0, 0.12, towerDepth - 0.04);
     this.group.add(this.washLight);
 
     // Lightweight translucent steam wisps for 80°C hot-water wash
@@ -274,8 +305,8 @@ export class PowerDockMesh {
         p.age = 0;
         p.mesh.position.set(
           (Math.random() - 0.5) * 0.2,
-          0.08 + Math.random() * 0.04,
-          0.27 + Math.random() * 0.06,
+          0.08 + Math.random() * 0.03,
+          0.18 + Math.random() * 0.12,
         );
       }
       const t = p.age / p.life;
