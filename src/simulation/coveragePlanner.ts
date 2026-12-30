@@ -1,4 +1,4 @@
-import { ROOM_CLEAN_ORDER } from './apartmentLayout';
+import { HEAVY_DIRT_ZONES, ROOM_CLEAN_ORDER } from './apartmentLayout';
 import { OccupancyGrid } from './occupancyGrid';
 import { findPath, hasLineOfSight } from './pathfinding';
 import {
@@ -421,4 +421,102 @@ export function planFullApartmentCoverage(
   }
 
   return all;
+}
+
+/**
+ * Generates an alternating horizontal spot-cleaning sweep over remaining dirty
+ * cells in a heavy-dirt zone, ending outside zone.radius + 0.30 m so the next
+ * pass lock is released cleanly.
+ */
+export function planHeavyZonePass(
+  grid: OccupancyGrid,
+  startPos: Vec2,
+  zoneIdx: number,
+): Waypoint[] {
+  const zone = HEAVY_DIRT_ZONES[zoneIdx];
+  if (!zone) return [];
+
+  const status = grid.getHeavyZoneStatus(zoneIdx);
+  if (status.dirty === 0) return [];
+
+  const rowMap = new Map<number, { minCx: number; maxCx: number }>();
+  for (let i = 0; i < status.cells.length; i++) {
+    const idx = status.cells[i];
+    if (grid.dirtGrid[idx] <= 0) continue;
+    const cx = idx % grid.cols;
+    const cz = (idx - cx) / grid.cols;
+    const existing = rowMap.get(cz);
+    if (!existing) {
+      rowMap.set(cz, { minCx: cx, maxCx: cx });
+    } else {
+      if (cx < existing.minCx) existing.minCx = cx;
+      if (cx > existing.maxCx) existing.maxCx = cx;
+    }
+  }
+
+  const rows = Array.from(rowMap.keys()).sort((a, b) => a - b);
+  if (rows.length === 0) return [];
+
+  const selectedRows: number[] = [];
+  for (let i = 0; i < rows.length; i += 3) {
+    selectedRows.push(rows[i]);
+  }
+  const lastRow = rows[rows.length - 1];
+  if (selectedRows[selectedRows.length - 1] !== lastRow) {
+    selectedRows.push(lastRow);
+  }
+
+  const out: Waypoint[] = [];
+  let cursor: Vec2 = { x: startPos.x, z: startPos.z };
+  let goRight = true;
+
+  for (const cz of selectedRows) {
+    const bounds = rowMap.get(cz)!;
+    let startCx = bounds.minCx;
+    let endCx = bounds.maxCx;
+
+    // Pad up to 2 walkable cells outward so the central intake crosses cleanly
+    for (let pad = 0; pad < 2; pad++) {
+      if (grid.isWalkableCell(startCx - 1, cz)) startCx--;
+      else break;
+    }
+    for (let pad = 0; pad < 2; pad++) {
+      if (grid.isWalkableCell(endCx + 1, cz)) endCx++;
+      else break;
+    }
+
+    const leftPt = grid.cellToWorld(startCx, cz);
+    const rightPt = grid.cellToWorld(endCx, cz);
+    const entry = goRight ? leftPt : rightPt;
+    const exit = goRight ? rightPt : leftPt;
+    goRight = !goRight;
+
+    appendBridged(grid, out, cursor, entry, zone.roomId, 'spot');
+    cursor = entry;
+    appendBridged(grid, out, cursor, exit, zone.roomId, 'spot');
+    cursor = exit;
+  }
+
+  // Exit outside zone.radius + 0.30 m so heavyVisitedThisPass unlocks cleanly
+  const exitRadius = zone.radius + 0.36;
+  let bestExit: Vec2 | null = null;
+  let bestDist = Infinity;
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 8) * Math.PI * 2;
+    const ex = zone.x + Math.cos(angle) * exitRadius;
+    const ez = zone.z + Math.sin(angle) * exitRadius;
+    if (!grid.isWalkableWorld(ex, ez)) continue;
+    const cell = grid.worldToCell(ex, ez);
+    if (!grid.isReachableCell(cell.cx, cell.cz)) continue;
+    const d = Math.hypot(ex - cursor.x, ez - cursor.z);
+    if (d < bestDist) {
+      bestDist = d;
+      bestExit = { x: ex, z: ez };
+    }
+  }
+  if (bestExit) {
+    appendBridged(grid, out, cursor, bestExit, zone.roomId, 'spot');
+  }
+
+  return out;
 }

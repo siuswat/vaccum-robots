@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DOCK_CONFIG,
+  HEAVY_DIRT_ZONES,
   OBSTACLES,
   ROOMS,
   RUGS,
@@ -11,6 +12,8 @@ import {
   APARTMENT_DEPTH,
   APARTMENT_WIDTH,
   GRID_CELL_SIZE,
+  HEAVY_DIRT_LOAD,
+  NORMAL_DIRT_LOAD,
 } from '../src/simulation/types';
 
 describe('OccupancyGrid and apartmentLayout', () => {
@@ -128,5 +131,62 @@ describe('OccupancyGrid and apartmentLayout', () => {
     const resetStats = grid.getCleanStats();
     expect(resetStats.cleanedPercent).toBe(0);
     expect(grid.discoveredGrid[cell.cz * grid.cols + cell.cx]).toBe(2);
+  });
+
+  it('initializes heavy dirt zones with HEAVY_DIRT_LOAD and normal floor with NORMAL_DIRT_LOAD', () => {
+    const grid = new OccupancyGrid();
+    expect(HEAVY_DIRT_ZONES.length).toBe(5);
+    for (let zIdx = 0; zIdx < HEAVY_DIRT_ZONES.length; zIdx++) {
+      const zone = HEAVY_DIRT_ZONES[zIdx];
+      const cell = grid.worldToCell(zone.x, zone.z);
+      const idx = cell.cz * grid.cols + cell.cx;
+      expect(grid.reachable[idx]).toBe(1);
+      expect(grid.heavyDirtZoneGrid[idx]).toBe(zIdx);
+      expect(grid.dirtGrid[idx]).toBe(HEAVY_DIRT_LOAD);
+    }
+
+    const normalCell = grid.worldToCell(1.8, 1.1);
+    const nIdx = normalCell.cz * grid.cols + normalCell.cx;
+    expect(grid.heavyDirtZoneGrid[nIdx]).toBe(-1);
+    expect(grid.dirtGrid[nIdx]).toBe(NORMAL_DIRT_LOAD);
+  });
+
+  it('applies only one pass while staying inside a heavy zone and requires exact pass counts per suction power', () => {
+    const expectedPasses = [
+      { power: 'max' as const, passes: 1 },
+      { power: 'high' as const, passes: 2 },
+      { power: 'normal' as const, passes: 3 },
+      { power: 'silent' as const, passes: 4 },
+    ];
+    const zone = HEAVY_DIRT_ZONES[0];
+    const outside = { x: zone.x + zone.radius + 0.5, z: zone.z };
+
+    for (const { power, passes } of expectedPasses) {
+      const grid = new OccupancyGrid();
+      const centerCell = grid.worldToCell(zone.x, zone.z);
+      const idx = centerCell.cz * grid.cols + centerCell.cx;
+      expect(grid.dirtGrid[idx]).toBe(HEAVY_DIRT_LOAD);
+
+      for (let p = 1; p <= passes; p++) {
+        // Multiple calls inside the same pass must only decrement ONCE
+        const res1 = grid.markCleanedDiscDetailed(zone.x, zone.z, 0.175, power);
+        const afterFirst = grid.dirtGrid[idx];
+        grid.markCleanedDiscDetailed(zone.x, zone.z, 0.175, power);
+        expect(grid.dirtGrid[idx]).toBe(afterFirst);
+
+        if (p < passes) {
+          expect(grid.dirtGrid[idx]).toBeGreaterThan(0);
+          expect(res1.incompleteHeavyZones).toContain(0);
+          // Leave zone to release pass lock for next pass
+          grid.markCleanedDiscDetailed(outside.x, outside.z, 0.175, power);
+        } else {
+          expect(grid.dirtGrid[idx]).toBe(0);
+          expect(grid.cleanGrid[idx]).toBe(1);
+        }
+      }
+
+      grid.resetCleanState();
+      expect(grid.dirtGrid[idx]).toBe(HEAVY_DIRT_LOAD);
+    }
   });
 });

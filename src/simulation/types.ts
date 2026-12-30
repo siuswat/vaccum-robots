@@ -30,13 +30,45 @@ export type RobotState =
 
 export type DockPhase = 'NONE' | 'AUTO_EMPTY' | 'MOP_WASH' | 'HOT_AIR_DRY';
 
-export type CleaningSubPhase = 'NONE' | 'PERIMETER' | 'STRIPES' | 'TRANSIT';
+export type CleaningSubPhase =
+  | 'NONE'
+  | 'PERIMETER'
+  | 'STRIPES'
+  | 'TRANSIT'
+  | 'SPOT_DEEP';
+
+export type SuctionPower = 'silent' | 'normal' | 'high' | 'max';
+
+export const NORMAL_DIRT_LOAD = 3;
+export const HEAVY_DIRT_LOAD = 12;
+
+export const SUCTION_POWER_STRENGTH: Record<SuctionPower, number> = {
+  silent: 3, // 4 passes on heavy dirt, 1 on normal dust
+  normal: 4, // 3 passes on heavy dirt, 1 on normal dust
+  high: 6, // 2 passes on heavy dirt, 1 on normal dust
+  max: 12, // 1 pass on heavy dirt and normal dust
+};
+
+export const SUCTION_POWER_LABELS: Record<SuctionPower, string> = {
+  silent: 'Silent',
+  normal: 'Normal',
+  high: 'High',
+  max: 'Max',
+};
 
 export type CameraViewId = 'orbit' | 'follow' | 'pov' | 'edge' | 'topdown';
 
 export type SpeedMultiplier = 1 | 2 | 4;
 
 export type RoomId = 'living' | 'dining' | 'kitchen' | 'hallway' | 'bedroom';
+
+export interface HeavyDirtZone {
+  id: string;
+  roomId: RoomId;
+  x: number;
+  z: number;
+  radius: number;
+}
 
 export interface Vec2 {
   x: number;
@@ -132,7 +164,7 @@ export interface Waypoint {
   x: number;
   z: number;
   roomId: RoomId;
-  mode: 'perimeter' | 'stripe' | 'transit';
+  mode: 'perimeter' | 'stripe' | 'transit' | 'spot';
 }
 
 export interface LidarHit {
@@ -169,6 +201,8 @@ export interface CleanBrushEvent {
   sideBrushPos: Vec2;
   wetMopActive: boolean;
   radius: number;
+  suctionPower: SuctionPower;
+  heavyDirtChanged: boolean;
 }
 
 export interface SimSnapshot {
@@ -187,6 +221,7 @@ export interface SimSnapshot {
   cleanedM2: number;
   totalReachableM2: number;
   speedMultiplier: SpeedMultiplier;
+  suctionPower: SuctionPower;
   onRug: boolean;
   activeBadges: string[];
   actuators: RobotActuators;

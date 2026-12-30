@@ -1,5 +1,6 @@
 import {
   DockConfig,
+  HeavyDirtZone,
   ObstacleDef,
   RoomDef,
   RoomId,
@@ -376,3 +377,11 @@ export const DINING_TABLE_TOP = {
   topY: 0.75,
   thickness: 0.042,
 };
+
+export const HEAVY_DIRT_ZONES: HeavyDirtZone[] = [
+  { id: 'heavy-living', roomId: 'living', x: 3.2, z: 1.05, radius: 0.34 },
+  { id: 'heavy-dining', roomId: 'dining', x: 7.6, z: 3.6, radius: 0.34 },
+  { id: 'heavy-kitchen', roomId: 'kitchen', x: 7.45, z: 5.55, radius: 0.38 },
+  { id: 'heavy-hallway', roomId: 'hallway', x: 4.8, z: 5.35, radius: 0.34 },
+  { id: 'heavy-bedroom', roomId: 'bedroom', x: 2.95, z: 4.78, radius: 0.32 },
+];

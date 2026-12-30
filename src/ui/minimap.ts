@@ -3,6 +3,7 @@ import { OccupancyGrid } from '../simulation/occupancyGrid';
 import {
   APARTMENT_DEPTH,
   APARTMENT_WIDTH,
+  HEAVY_DIRT_LOAD,
   SimSnapshot,
 } from '../simulation/types';
 
@@ -27,7 +28,15 @@ export class MiniMapRenderer {
   }
 
   public render(snapshot: SimSnapshot): void {
-    const { cols, rows, discoveredGrid, cleanGrid, rugGrid } = this.grid;
+    const {
+      cols,
+      rows,
+      discoveredGrid,
+      cleanGrid,
+      rugGrid,
+      heavyDirtZoneGrid,
+      dirtGrid,
+    } = this.grid;
     const data = this.mapImage.data;
 
     for (let i = 0; i < cols * rows; i++) {
@@ -39,6 +48,16 @@ export class MiniMapRenderer {
         data[p] = 51;
         data[p + 1] = 65;
         data[p + 2] = 85;
+        data[p + 3] = 255;
+      } else if (disc === 1 && heavyDirtZoneGrid[i] >= 0 && dirtGrid[i] > 0) {
+        // Heavy dirt patch: blend from clean mint-teal (#ccf0e8) toward dirty brown-amber (#b47b4c)
+        const ratio = Math.min(1, dirtGrid[i] / HEAVY_DIRT_LOAD);
+        const r = Math.round(204 + (180 - 204) * ratio);
+        const g = Math.round(240 + (123 - 240) * ratio);
+        const b = Math.round(232 + (76 - 232) * ratio);
+        data[p] = r;
+        data[p + 1] = g;
+        data[p + 2] = b;
         data[p + 3] = 255;
       } else if (cleanGrid[i]) {
         // Cleaned floor (soft mint-teal)

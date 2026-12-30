@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { DOCK_CONFIG, RUGS } from '../simulation/apartmentLayout';
+import { DOCK_CONFIG, HEAVY_DIRT_ZONES, RUGS } from '../simulation/apartmentLayout';
 import { OccupancyGrid } from '../simulation/occupancyGrid';
 import {
   APARTMENT_DEPTH,
   APARTMENT_WIDTH,
   CleanBrushEvent,
+  HEAVY_DIRT_LOAD,
   Vec2,
 } from '../simulation/types';
 
@@ -24,11 +25,18 @@ interface ParticleItem {
   startZ: number;
 }
 
+interface HeavyClumpItem extends ParticleItem {
+  cellIdx: number;
+  suckThreshold: number;
+  lastRatio: number;
+}
+
 /**
- * Three-layer visual floor feedback:
+ * Four-layer visual floor feedback:
  * 1) Live-erasing floor dirt/scuff canvas mask
- * 2) Glistening evaporating wet-mop sheen canvas trail (masked off rugs!)
- * 3) ~720 instanced 3D dust tufts, crumbs, and pet-hair wisps sucked inward
+ * 2) Grid-driven heavy dirty dust patches (fading across multiple passes below Max!)
+ * 3) Glistening evaporating wet-mop sheen canvas trail (masked off rugs!)
+ * 4) ~720 instanced 3D dust/crumbs/hair + 180 heavy dirt clumps
  */
 export class FloorCleaningLayer {
   public readonly group = new THREE.Group();
@@ -38,6 +46,15 @@ export class FloorCleaningLayer {
   private readonly dirtCtx: CanvasRenderingContext2D;
   private readonly dirtTex: THREE.CanvasTexture;
   private dirtDirty = false;
+
+  private readonly heavyColorCanvas: HTMLCanvasElement;
+  private readonly heavyColorCtx: CanvasRenderingContext2D;
+  private readonly heavyColorTex: THREE.CanvasTexture;
+  private readonly heavyMaskCanvas: HTMLCanvasElement;
+  private readonly heavyMaskCtx: CanvasRenderingContext2D;
+  private readonly heavyMaskImage: ImageData;
+  private readonly heavyMaskTex: THREE.CanvasTexture;
+  private heavyMaskDirty = false;
 
   private readonly wetCanvas: HTMLCanvasElement;
   private readonly wetCtx: CanvasRenderingContext2D;
@@ -49,9 +66,11 @@ export class FloorCleaningLayer {
   private readonly dustMesh: THREE.InstancedMesh;
   private readonly crumbMesh: THREE.InstancedMesh;
   private readonly hairMesh: THREE.InstancedMesh;
+  private readonly heavyClumpMesh: THREE.InstancedMesh;
   private readonly dustItems: ParticleItem[] = [];
   private readonly crumbItems: ParticleItem[] = [];
   private readonly hairItems: ParticleItem[] = [];
+  private readonly heavyClumpItems: HeavyClumpItem[] = [];
   private readonly dummy = new THREE.Object3D();
   private readonly disposables: Array<{ dispose: () => void }> = [];
 
@@ -86,7 +105,43 @@ export class FloorCleaningLayer {
     dirtPlane.receiveShadow = true;
     this.group.add(dirtPlane);
 
-    // Layer 2: Glistening wet-mop sheen plane (y = 0.0024, clearcoat specular)
+    // Layer 2: Heavy dirty dust patches driven directly by OccupancyGrid.dirtGrid (y = 0.0020)
+    this.heavyColorCanvas = document.createElement('canvas');
+    this.heavyColorCanvas.width = CANVAS_W;
+    this.heavyColorCanvas.height = CANVAS_H;
+    this.heavyColorCtx = this.heavyColorCanvas.getContext('2d')!;
+    this.paintHeavyDirtVisuals();
+    this.heavyColorTex = this.track(new THREE.CanvasTexture(this.heavyColorCanvas));
+    this.heavyColorTex.colorSpace = THREE.SRGBColorSpace;
+    this.heavyColorTex.anisotropy = 4;
+
+    this.heavyMaskCanvas = document.createElement('canvas');
+    this.heavyMaskCanvas.width = grid.cols;
+    this.heavyMaskCanvas.height = grid.rows;
+    this.heavyMaskCtx = this.heavyMaskCanvas.getContext('2d')!;
+    this.heavyMaskImage = this.heavyMaskCtx.createImageData(grid.cols, grid.rows);
+    this.heavyMaskTex = this.track(new THREE.CanvasTexture(this.heavyMaskCanvas));
+    this.heavyMaskTex.minFilter = THREE.LinearFilter;
+    this.heavyMaskTex.magFilter = THREE.LinearFilter;
+
+    const heavyMat = this.track(
+      new THREE.MeshStandardMaterial({
+        map: this.heavyColorTex,
+        alphaMap: this.heavyMaskTex,
+        transparent: true,
+        depthWrite: false,
+        roughness: 0.98,
+        polygonOffset: true,
+        polygonOffsetFactor: -1.5,
+      }),
+    );
+    const heavyPlane = new THREE.Mesh(planeGeo, heavyMat);
+    heavyPlane.rotation.x = -Math.PI / 2;
+    heavyPlane.position.set(APARTMENT_WIDTH / 2, 0.002, APARTMENT_DEPTH / 2);
+    heavyPlane.receiveShadow = true;
+    this.group.add(heavyPlane);
+
+    // Layer 3: Glistening wet-mop sheen plane (y = 0.0024, clearcoat specular)
     this.wetCanvas = document.createElement('canvas');
     this.wetCanvas.width = CANVAS_W;
     this.wetCanvas.height = CANVAS_H;
@@ -113,7 +168,7 @@ export class FloorCleaningLayer {
     wetPlane.receiveShadow = true;
     this.group.add(wetPlane);
 
-    // Layer 3: Instanced 3D debris particles
+    // Layer 4: Instanced 3D debris particles + heavy dirt clumps
     const dustGeo = this.track(new THREE.DodecahedronGeometry(0.011, 0));
     const dustMat = this.track(
       new THREE.MeshStandardMaterial({ color: '#9c9284', roughness: 0.96 }),
@@ -137,6 +192,18 @@ export class FloorCleaningLayer {
     this.hairMesh = new THREE.InstancedMesh(hairGeo, hairMat, 180);
     this.group.add(this.hairMesh);
 
+    const heavyClumpGeo = this.track(new THREE.DodecahedronGeometry(0.016, 0));
+    const heavyClumpMat = this.track(
+      new THREE.MeshStandardMaterial({ color: '#5b4331', roughness: 0.96 }),
+    );
+    this.heavyClumpMesh = new THREE.InstancedMesh(
+      heavyClumpGeo,
+      heavyClumpMat,
+      180,
+    );
+    this.heavyClumpMesh.receiveShadow = true;
+    this.group.add(this.heavyClumpMesh);
+
     this.resetMess();
   }
 
@@ -152,8 +219,106 @@ export class FloorCleaningLayer {
     };
   }
 
+  private paintHeavyDirtVisuals(): void {
+    const ctx = this.heavyColorCtx;
+    ctx.fillStyle = '#5f4632';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    const pxScale = CANVAS_W / APARTMENT_WIDTH;
+    for (const zone of HEAVY_DIRT_ZONES) {
+      const { px, py } = this.worldToPx(zone.x, zone.z);
+      const rad = (zone.radius + 0.08) * pxScale;
+
+      const grad = ctx.createRadialGradient(px, py, rad * 0.1, px, py, rad);
+      grad.addColorStop(0, 'rgba(68, 46, 30, 0.98)');
+      grad.addColorStop(0.55, 'rgba(92, 66, 44, 0.92)');
+      grad.addColorStop(1, 'rgba(116, 88, 62, 0.72)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Gritty speckled dust/soil grains for tactile close-up contrast
+      for (let i = 0; i < 140; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const d = Math.sqrt(Math.random()) * rad * 0.92;
+        const sx = px + Math.cos(a) * d;
+        const sy = py + Math.sin(a) * d;
+        const r = 1.2 + Math.random() * 3.8;
+        ctx.fillStyle =
+          i % 3 === 0
+            ? 'rgba(46, 31, 21, 0.78)'
+            : i % 3 === 1
+              ? 'rgba(130, 102, 74, 0.65)'
+              : 'rgba(84, 62, 42, 0.72)';
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  private syncHeavyMaskFromGrid(): void {
+    const { cols, rows, heavyDirtZoneGrid, dirtGrid } = this.grid;
+    const data = this.heavyMaskImage.data;
+    for (let i = 0; i < cols * rows; i++) {
+      const p = i * 4;
+      const val =
+        heavyDirtZoneGrid[i] >= 0
+          ? Math.round((dirtGrid[i] / HEAVY_DIRT_LOAD) * 255)
+          : 0;
+      data[p] = val;
+      data[p + 1] = val;
+      data[p + 2] = val;
+      data[p + 3] = 255;
+    }
+    this.heavyMaskCtx.putImageData(this.heavyMaskImage, 0, 0);
+    this.heavyMaskDirty = true;
+  }
+
+  private spawnHeavyClumps(): void {
+    this.heavyClumpItems.length = 0;
+    const perZone = Math.floor(180 / HEAVY_DIRT_ZONES.length);
+    for (let zIdx = 0; zIdx < HEAVY_DIRT_ZONES.length; zIdx++) {
+      const zone = HEAVY_DIRT_ZONES[zIdx];
+      const status = this.grid.getHeavyZoneStatus(zIdx);
+      if (status.cells.length === 0) continue;
+
+      for (let j = 0; j < perZone; j++) {
+        const cellIdx = status.cells[j % status.cells.length];
+        const cx = cellIdx % this.grid.cols;
+        const cz = (cellIdx - cx) / this.grid.cols;
+        const base = this.grid.cellToWorld(cx, cz);
+        const jitterX = (Math.random() - 0.5) * this.grid.cellSize * 0.8;
+        const jitterZ = (Math.random() - 0.5) * this.grid.cellSize * 0.8;
+        const wx = base.x + jitterX;
+        const wz = base.z + jitterZ;
+        const ratio = this.grid.dirtGrid[cellIdx] / HEAVY_DIRT_LOAD;
+        const suckThreshold =
+          perZone > 1 ? (j / (perZone - 1)) * 0.74 : 0;
+
+        this.heavyClumpItems.push({
+          x: Math.hypot(wx - zone.x, wz - zone.z) <= zone.radius ? wx : base.x,
+          z: Math.hypot(wx - zone.x, wz - zone.z) <= zone.radius ? wz : base.z,
+          baseY: 0.006,
+          scale: 0.82 + Math.random() * 0.62,
+          rotY: Math.random() * Math.PI * 2,
+          rotZ: (Math.random() - 0.5) * 0.3,
+          state: 'idle',
+          suckProgress: 0,
+          startX: base.x,
+          startZ: base.z,
+          cellIdx,
+          suckThreshold,
+          lastRatio: ratio,
+        });
+      }
+    }
+  }
+
   public resetMess(): void {
     this.paintInitialDirt();
+    this.syncHeavyMaskFromGrid();
     this.wetCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
     this.wetDirty = true;
     this.dirtDirty = true;
@@ -163,10 +328,12 @@ export class FloorCleaningLayer {
     this.spawnParticles(this.dustItems, 280, (r) => r === 'living' || r === 'bedroom' || r === 'hallway');
     this.spawnParticles(this.crumbItems, 260, (r) => r === 'dining' || r === 'kitchen' || r === 'living');
     this.spawnParticles(this.hairItems, 180, (r) => r === 'living' || r === 'bedroom');
+    this.spawnHeavyClumps();
 
     this.syncInstancedMesh(this.dustMesh, this.dustItems);
     this.syncInstancedMesh(this.crumbMesh, this.crumbItems);
     this.syncInstancedMesh(this.hairMesh, this.hairItems);
+    this.syncHeavyClumpMesh();
     this.flushTextures();
   }
 
@@ -193,27 +360,6 @@ export class FloorCleaningLayer {
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(px, py, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Noticeable kitchen/dining faint spill patches so wet-mopping feels extra rewarding!
-    const stains = [
-      { x: 7.45, z: 5.55, r: 0.34, color: 'rgba(128, 92, 62, 0.36)' },
-      { x: 6.75, z: 6.15, r: 0.28, color: 'rgba(140, 112, 82, 0.30)' },
-      { x: 7.75, z: 3.45, r: 0.26, color: 'rgba(130, 100, 74, 0.28)' },
-      { x: 4.85, z: 5.35, r: 0.32, color: 'rgba(112, 100, 86, 0.28)' },
-      { x: 3.15, z: 1.05, r: 0.26, color: 'rgba(120, 104, 86, 0.26)' },
-    ];
-    for (const s of stains) {
-      const { px, py } = this.worldToPx(s.x, s.z);
-      const rad = (s.r / APARTMENT_WIDTH) * CANVAS_W;
-      const g = ctx.createRadialGradient(px, py, 2, px, py, rad);
-      g.addColorStop(0, s.color);
-      g.addColorStop(0.65, s.color.replace(/[\d.]+\)$/, '0.16)'));
-      g.addColorStop(1, 'rgba(120, 100, 80, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(px, py, rad, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -287,6 +433,29 @@ export class FloorCleaningLayer {
     mesh.instanceMatrix.needsUpdate = true;
   }
 
+  private syncHeavyClumpMesh(): void {
+    const mesh = this.heavyClumpMesh;
+    for (let i = 0; i < mesh.count; i++) {
+      const it = this.heavyClumpItems[i];
+      if (!it || it.state === 'gone') {
+        this.dummy.scale.set(0, 0, 0);
+        this.dummy.position.set(0, -1, 0);
+      } else {
+        const ratio = Math.max(0, this.grid.dirtGrid[it.cellIdx] / HEAVY_DIRT_LOAD);
+        const shrink = it.state === 'sucking'
+          ? 1 - it.suckProgress
+          : 0.55 + 0.45 * ratio;
+        const yLift = it.state === 'sucking' ? Math.sin(it.suckProgress * Math.PI) * 0.03 : 0;
+        this.dummy.position.set(it.x, it.baseY + yLift, it.z);
+        this.dummy.rotation.set(0, it.rotY, it.rotZ);
+        this.dummy.scale.setScalar(Math.max(0.001, it.scale * shrink));
+      }
+      this.dummy.updateMatrix();
+      mesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
   public applyClean(ev: CleanBrushEvent): void {
     // Erase dirt under main intake, side brush tip, and both mops
     const dCtx = this.dirtCtx;
@@ -312,6 +481,10 @@ export class FloorCleaningLayer {
     eraseDisc(ev.mopRightPos, 0.085, 0.95);
     dCtx.globalCompositeOperation = 'source-over';
     this.dirtDirty = true;
+
+    if (ev.heavyDirtChanged) {
+      this.syncHeavyMaskFromGrid();
+    }
 
     // Paint glistening wet-mop sheen strictly on hard floors (clipped away from rugs!)
     if (ev.wetMopActive) {
@@ -412,6 +585,38 @@ export class FloorCleaningLayer {
     stepPool(this.dustItems, this.dustMesh);
     stepPool(this.crumbItems, this.crumbMesh);
     stepPool(this.hairItems, this.hairMesh);
+
+    // Update heavy 3D dirt clumps proportional to remaining dirt load
+    let heavyChanged = false;
+    for (const it of this.heavyClumpItems) {
+      if (it.state === 'gone') continue;
+      if (it.state === 'idle') {
+        const ratio = this.grid.dirtGrid[it.cellIdx] / HEAVY_DIRT_LOAD;
+        if (isCleaning && ratio <= it.suckThreshold) {
+          it.state = 'sucking';
+          it.suckProgress = 0;
+          it.startX = it.x;
+          it.startZ = it.z;
+          heavyChanged = true;
+        } else if (Math.abs(ratio - it.lastRatio) > 0.01) {
+          it.lastRatio = ratio;
+          heavyChanged = true;
+        }
+      } else if (it.state === 'sucking' && !isPaused) {
+        it.suckProgress += dt / 0.2;
+        if (it.suckProgress >= 1) {
+          it.state = 'gone';
+          it.suckProgress = 1;
+        } else {
+          const k = it.suckProgress * it.suckProgress;
+          it.x = it.startX + (robotPos.x - it.startX) * k;
+          it.z = it.startZ + (robotPos.z - it.startZ) * k;
+        }
+        heavyChanged = true;
+      }
+    }
+    if (heavyChanged) this.syncHeavyClumpMesh();
+
     this.flushTextures();
   }
 
@@ -419,6 +624,10 @@ export class FloorCleaningLayer {
     if (this.dirtDirty) {
       this.dirtTex.needsUpdate = true;
       this.dirtDirty = false;
+    }
+    if (this.heavyMaskDirty) {
+      this.heavyMaskTex.needsUpdate = true;
+      this.heavyMaskDirty = false;
     }
     if (this.wetDirty) {
       this.wetTex.needsUpdate = true;
@@ -430,6 +639,7 @@ export class FloorCleaningLayer {
     this.dustMesh.dispose();
     this.crumbMesh.dispose();
     this.hairMesh.dispose();
+    this.heavyClumpMesh.dispose();
     for (const item of this.disposables) {
       item.dispose();
     }

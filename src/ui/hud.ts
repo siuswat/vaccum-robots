@@ -1,4 +1,9 @@
-import { CameraViewId, SimSnapshot, SpeedMultiplier } from '../simulation/types';
+import {
+  CameraViewId,
+  SimSnapshot,
+  SpeedMultiplier,
+  SuctionPower,
+} from '../simulation/types';
 
 export interface HudCallbacks {
   onStart: () => void;
@@ -6,6 +11,7 @@ export interface HudCallbacks {
   onHome: () => void;
   onResetMess: () => void;
   onCycleSpeed: () => void;
+  onSelectPower: (power: SuctionPower) => void;
   onToggleLidarRays: () => void;
   onToggleSound: () => void;
   onSelectView: (view: CameraViewId) => void;
@@ -19,11 +25,13 @@ function formatStateLabel(snapshot: SimSnapshot): string {
       return 'Undocking…';
     case 'CLEANING': {
       const sub =
-        snapshot.cleaningSubPhase === 'PERIMETER'
-          ? 'Edges'
-          : snapshot.cleaningSubPhase === 'STRIPES'
-            ? 'Stripes'
-            : 'Transit';
+        snapshot.cleaningSubPhase === 'SPOT_DEEP'
+          ? 'Deep Spot'
+          : snapshot.cleaningSubPhase === 'PERIMETER'
+            ? 'Edges'
+            : snapshot.cleaningSubPhase === 'STRIPES'
+              ? 'Stripes'
+              : 'Transit';
       return `Cleaning · ${snapshot.currentRoomLabel} (${sub})`;
     }
     case 'PAUSED':
@@ -60,6 +68,7 @@ export class HudController {
   private readonly soundWaves = document.getElementById('sound-waves') as SVGElement | null;
   private readonly soundMuteSlash = document.getElementById('sound-mute-slash') as SVGElement | null;
   private readonly viewButtons: HTMLButtonElement[];
+  private readonly powerButtons: HTMLButtonElement[];
 
   private lastBadgeKey = '';
   private lastAnnouncedState = '';
@@ -76,6 +85,9 @@ export class HudController {
   constructor(callbacks: HudCallbacks) {
     this.viewButtons = Array.from(
       document.querySelectorAll<HTMLButtonElement>('.view-btn'),
+    );
+    this.powerButtons = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('.power-btn'),
     );
 
     this.isMinimapOpen = !window.matchMedia('(max-width: 640px)').matches;
@@ -109,6 +121,13 @@ export class HudController {
       });
     }
 
+    for (const btn of this.powerButtons) {
+      btn.addEventListener('click', () => {
+        const power = btn.dataset.power as SuctionPower;
+        callbacks.onSelectPower(power);
+      });
+    }
+
     this.btnMinimapToggle.addEventListener('click', () => {
       this.isMinimapOpen = !this.isMinimapOpen;
       this.btnMinimapToggle.setAttribute(
@@ -126,6 +145,12 @@ export class HudController {
   public setActiveView(view: CameraViewId): void {
     for (const btn of this.viewButtons) {
       btn.setAttribute('aria-pressed', String(btn.dataset.view === view));
+    }
+  }
+
+  public setSuctionPower(power: SuctionPower): void {
+    for (const btn of this.powerButtons) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.power === power));
     }
   }
 
@@ -224,7 +249,13 @@ export class HudController {
       for (const text of snapshot.activeBadges) {
         const span = document.createElement('span');
         span.className = 'badge';
-        if (text.includes('80°C') || text.includes('Hot-Air')) {
+        if (text.includes('Max Suction')) {
+          span.dataset.tone = 'rose';
+        } else if (
+          text.includes('Deep Spot') ||
+          text.includes('80°C') ||
+          text.includes('Hot-Air')
+        ) {
           span.dataset.tone = 'amber';
         } else if (text.includes('Carpet') || text.includes('Lift')) {
           span.dataset.tone = 'sky';

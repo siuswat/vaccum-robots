@@ -167,6 +167,11 @@ body {
   color: #0369a1;
 }
 
+.badge[data-tone='rose'] {
+  background: rgba(185, 28, 28, 0.12);
+  color: #991b1b;
+}
+
 .progress-track {
   margin-top: 9px;
   height: 4px;
@@ -409,6 +414,51 @@ button:active:not([aria-disabled='true']) {
   font-variant-numeric: tabular-nums;
 }
 
+.power-group {
+  padding: 2px;
+  gap: 2px;
+  border-radius: 11px;
+  background: rgba(15, 23, 42, 0.055);
+}
+
+.power-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 36px;
+  padding: 0 9px;
+  border-radius: 8px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.power-btn:hover:not([aria-pressed='true']) {
+  background: rgba(15, 23, 42, 0.07);
+  color: var(--text-primary);
+}
+
+.power-btn[aria-pressed='true'][data-power='silent'] {
+  background: #334155;
+  color: #ffffff;
+}
+
+.power-btn[aria-pressed='true'][data-power='normal'] {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.power-btn[aria-pressed='true'][data-power='high'] {
+  background: #b45309;
+  color: #ffffff;
+}
+
+.power-btn[aria-pressed='true'][data-power='max'] {
+  background: #b91c1c;
+  color: #ffffff;
+}
+
 button[aria-disabled='true'] {
   opacity: 0.4;
   cursor: not-allowed;
@@ -432,13 +482,14 @@ button[aria-disabled='true'] {
   .action-btn,
   .util-btn,
   .primary-btn,
+  .power-btn,
   .minimap-toggle {
     min-block-size: 44px;
   }
 }
 
 /* Tablet / mobile responsive reflow */
-@media (max-width: 960px) {
+@media (max-width: 1040px) {
   .control-dock {
     flex-direction: column;
     gap: 6px;

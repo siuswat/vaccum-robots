@@ -1,5 +1,6 @@
 import {
   DOCK_CONFIG,
+  HEAVY_DIRT_ZONES,
   OBSTACLES,
   ROOMS,
   RUGS,
@@ -9,9 +10,13 @@ import {
   APARTMENT_DEPTH,
   APARTMENT_WIDTH,
   GRID_CELL_SIZE,
+  HEAVY_DIRT_LOAD,
   INFLATION_RADIUS,
+  NORMAL_DIRT_LOAD,
   Rect,
   RoomId,
+  SUCTION_POWER_STRENGTH,
+  SuctionPower,
 } from './types';
 
 function pointInRect(x: number, z: number, r: Rect, pad = 0): boolean {
@@ -59,6 +64,20 @@ export interface CleanStats {
   totalReachableM2: number;
 }
 
+export interface CleanDiscResult {
+  newlyCleaned: number;
+  heavyDirtChanged: boolean;
+  incompleteHeavyZones: number[];
+}
+
+export interface HeavyZoneStatus {
+  total: number;
+  dirty: number;
+  partiallyCleaned: number;
+  maxRemaining: number;
+  cells: number[];
+}
+
 export class OccupancyGrid {
   public readonly cols: number;
   public readonly rows: number;
@@ -70,9 +89,15 @@ export class OccupancyGrid {
   public readonly roomGrid: Int8Array;
   public readonly rugGrid: Uint8Array;
   public readonly cleanGrid: Uint8Array;
+  /** -1 = normal floor, else index into HEAVY_DIRT_ZONES */
+  public readonly heavyDirtZoneGrid: Int8Array;
+  public readonly initialDirtGrid: Uint8Array;
+  public readonly dirtGrid: Uint8Array;
   /** 0 = unknown, 1 = scanned free space, 2 = scanned wall/obstacle */
   public readonly discoveredGrid: Uint8Array;
 
+  private readonly heavyVisitedThisPass: Uint8Array;
+  private readonly heavyZoneCells: number[][];
   private readonly totalReachableCount: number;
   private cleanedCount = 0;
 
@@ -89,6 +114,11 @@ export class OccupancyGrid {
     this.roomGrid = new Int8Array(total).fill(-1);
     this.rugGrid = new Uint8Array(total);
     this.cleanGrid = new Uint8Array(total);
+    this.heavyDirtZoneGrid = new Int8Array(total).fill(-1);
+    this.initialDirtGrid = new Uint8Array(total);
+    this.dirtGrid = new Uint8Array(total);
+    this.heavyVisitedThisPass = new Uint8Array(total);
+    this.heavyZoneCells = HEAVY_DIRT_ZONES.map(() => []);
     this.discoveredGrid = new Uint8Array(total);
 
     const inflationSq = INFLATION_RADIUS * INFLATION_RADIUS;
@@ -219,6 +249,33 @@ export class OccupancyGrid {
       }
     }
     this.totalReachableCount = reachCount;
+
+    // Populate initial dirt load and heavy dirt zone membership for reachable cells
+    for (let cz = 0; cz < this.rows; cz++) {
+      const z = (cz + 0.5) * cellSize;
+      for (let cx = 0; cx < this.cols; cx++) {
+        const idx = cz * this.cols + cx;
+        if (!this.reachable[idx]) continue;
+        const x = (cx + 0.5) * cellSize;
+        let matchedZone = -1;
+        for (let zIdx = 0; zIdx < HEAVY_DIRT_ZONES.length; zIdx++) {
+          const zone = HEAVY_DIRT_ZONES[zIdx];
+          if (Math.hypot(x - zone.x, z - zone.z) <= zone.radius) {
+            matchedZone = zIdx;
+            break;
+          }
+        }
+        if (matchedZone >= 0) {
+          this.heavyDirtZoneGrid[idx] = matchedZone;
+          this.heavyZoneCells[matchedZone].push(idx);
+          this.initialDirtGrid[idx] = HEAVY_DIRT_LOAD;
+          this.dirtGrid[idx] = HEAVY_DIRT_LOAD;
+        } else {
+          this.initialDirtGrid[idx] = NORMAL_DIRT_LOAD;
+          this.dirtGrid[idx] = NORMAL_DIRT_LOAD;
+        }
+      }
+    }
   }
 
   public inBounds(cx: number, cz: number): boolean {
@@ -381,30 +438,124 @@ export class OccupancyGrid {
     return best;
   }
 
-  public markCleanedDisc(x: number, z: number, radius: number): number {
+  public releaseHeavyZonePass(zoneIdx: number): void {
+    const cells = this.heavyZoneCells[zoneIdx];
+    if (!cells) return;
+    for (let i = 0; i < cells.length; i++) {
+      this.heavyVisitedThisPass[cells[i]] = 0;
+    }
+  }
+
+  public clearHeavyPassTracking(): void {
+    this.heavyVisitedThisPass.fill(0);
+  }
+
+  public getHeavyZoneStatus(zoneIdx: number): HeavyZoneStatus {
+    const cells = this.heavyZoneCells[zoneIdx] ?? [];
+    let dirty = 0;
+    let partiallyCleaned = 0;
+    let maxRemaining = 0;
+    for (let i = 0; i < cells.length; i++) {
+      const val = this.dirtGrid[cells[i]];
+      if (val > 0) {
+        dirty++;
+        if (val < HEAVY_DIRT_LOAD) partiallyCleaned++;
+        if (val > maxRemaining) maxRemaining = val;
+      }
+    }
+    return {
+      total: cells.length,
+      dirty,
+      partiallyCleaned,
+      maxRemaining,
+      cells,
+    };
+  }
+
+  public markCleanedDiscDetailed(
+    x: number,
+    z: number,
+    radius: number,
+    power: SuctionPower = 'normal',
+  ): CleanDiscResult {
+    // Release pass locks for any heavy zone the robot has clearly left
+    for (let zIdx = 0; zIdx < HEAVY_DIRT_ZONES.length; zIdx++) {
+      const zone = HEAVY_DIRT_ZONES[zIdx];
+      if (Math.hypot(x - zone.x, z - zone.z) > zone.radius + 0.26) {
+        this.releaseHeavyZonePass(zIdx);
+      }
+    }
+
+    const strength = SUCTION_POWER_STRENGTH[power];
     const minCx = Math.max(0, Math.floor((x - radius) / this.cellSize));
     const maxCx = Math.min(this.cols - 1, Math.floor((x + radius) / this.cellSize));
     const minCz = Math.max(0, Math.floor((z - radius) / this.cellSize));
     const maxCz = Math.min(this.rows - 1, Math.floor((z + radius) / this.cellSize));
     const r2 = radius * radius;
+    const heavyIntakeRadius = Math.min(radius, 0.165);
+    const heavyR2 = heavyIntakeRadius * heavyIntakeRadius;
+
     let newlyCleaned = 0;
+    let heavyDirtChanged = false;
+    const incompleteSet = new Set<number>();
 
     for (let cz = minCz; cz <= maxCz; cz++) {
       const wz = (cz + 0.5) * this.cellSize;
       const dz = wz - z;
       for (let cx = minCx; cx <= maxCx; cx++) {
         const idx = cz * this.cols + cx;
-        if (!this.reachable[idx] || this.cleanGrid[idx]) continue;
+        if (!this.reachable[idx]) continue;
         const wx = (cx + 0.5) * this.cellSize;
         const dx = wx - x;
-        if (dx * dx + dz * dz <= r2) {
+        const d2 = dx * dx + dz * dz;
+        if (d2 > r2) continue;
+
+        const zIdx = this.heavyDirtZoneGrid[idx];
+        if (zIdx < 0) {
+          if (this.cleanGrid[idx]) continue;
+          this.dirtGrid[idx] = 0;
           this.cleanGrid[idx] = 1;
           this.cleanedCount++;
           newlyCleaned++;
+        } else if (d2 <= heavyR2) {
+          if (this.heavyVisitedThisPass[idx] === 0) {
+            this.heavyVisitedThisPass[idx] = 1;
+            const cur = this.dirtGrid[idx];
+            if (cur > 0) {
+              const next = Math.max(0, cur - strength);
+              this.dirtGrid[idx] = next;
+              heavyDirtChanged = true;
+              if (next === 0) {
+                if (!this.cleanGrid[idx]) {
+                  this.cleanGrid[idx] = 1;
+                  this.cleanedCount++;
+                  newlyCleaned++;
+                }
+              } else {
+                incompleteSet.add(zIdx);
+              }
+            }
+          } else if (this.dirtGrid[idx] > 0) {
+            incompleteSet.add(zIdx);
+          }
         }
       }
     }
-    return newlyCleaned;
+
+    return {
+      newlyCleaned,
+      heavyDirtChanged,
+      incompleteHeavyZones: Array.from(incompleteSet),
+    };
+  }
+
+  public markCleanedDisc(
+    x: number,
+    z: number,
+    radius: number,
+    power: SuctionPower = 'normal',
+  ): number {
+    return this.markCleanedDiscDetailed(x, z, radius, power).newlyCleaned;
   }
 
   public getCleanStats(): CleanStats {
@@ -425,9 +576,11 @@ export class OccupancyGrid {
     };
   }
 
-  /** Resets cleaned state while preserving already-discovered LiDAR walls. */
+  /** Resets cleaned state and dirt loads while preserving already-discovered LiDAR walls. */
   public resetCleanState(): void {
     this.cleanGrid.fill(0);
+    this.dirtGrid.set(this.initialDirtGrid);
+    this.heavyVisitedThisPass.fill(0);
     this.cleanedCount = 0;
   }
 }

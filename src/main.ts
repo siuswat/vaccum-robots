@@ -2,12 +2,19 @@ import './styles/main.css';
 import { SceneManager } from './scene/sceneManager';
 import { OccupancyGrid } from './simulation/occupancyGrid';
 import { RobotController } from './simulation/robotController';
-import { CameraViewId, SimSnapshot, SpeedMultiplier } from './simulation/types';
+import {
+  CameraViewId,
+  SimSnapshot,
+  SpeedMultiplier,
+  SUCTION_POWER_LABELS,
+  SuctionPower,
+} from './simulation/types';
 import { SoundEngine } from './ui/audio';
 import { HudController } from './ui/hud';
 import { MiniMapRenderer } from './ui/minimap';
 
 const SPEED_CYCLE: SpeedMultiplier[] = [1, 2, 4];
+const POWER_CYCLE: SuctionPower[] = ['silent', 'normal', 'high', 'max'];
 
 const canvas = document.getElementById('sim-canvas') as HTMLCanvasElement;
 const minimapCanvas = document.getElementById(
@@ -26,6 +33,14 @@ let soundEnabled = true;
 const setView = (view: CameraViewId) => {
   sceneManager.cameraRig.setView(view);
   hud.setActiveView(view);
+};
+
+const setPower = (power: SuctionPower) => {
+  sound.unlock();
+  controller.setSuctionPower(power);
+  hud.setSuctionPower(power);
+  sound.playPowerTone(power);
+  hud.announce(`Suction power set to ${SUCTION_POWER_LABELS[power]}.`);
 };
 
 const hud = new HudController({
@@ -63,6 +78,9 @@ const hud = new HudController({
     controller.setSpeedMultiplier(next);
     hud.setSpeed(next);
   },
+  onSelectPower: (power) => {
+    setPower(power);
+  },
   onToggleLidarRays: () => {
     sound.unlock();
     lidarRaysVisible = !lidarRaysVisible;
@@ -81,7 +99,7 @@ const hud = new HudController({
   },
 });
 
-// Keyboard shortcuts: Space (Start/Pause), H (Home), 1-5 (camera views)
+// Keyboard shortcuts: Space (Start/Pause), H (Home), P (Power), 1-5 (camera views)
 window.addEventListener('keydown', (e) => {
   if (
     e.metaKey ||
@@ -105,6 +123,10 @@ window.addEventListener('keydown', (e) => {
     setView('edge');
   } else if (key === '5') {
     setView('topdown');
+  } else if (key === 'p') {
+    const cur = controller.getSuctionPower();
+    const next = POWER_CYCLE[(POWER_CYCLE.indexOf(cur) + 1) % POWER_CYCLE.length];
+    setPower(next);
   } else if (key === 'h') {
     sound.unlock();
     if (controller.goHome()) {
@@ -144,13 +166,15 @@ const onResize = () => sceneManager.resize();
 window.addEventListener('resize', onResize);
 onResize();
 
-// Expose read-only snapshot & view switcher for inspection/testing
+// Expose read-only snapshot & view/power switchers for inspection/testing
 declare global {
   interface Window {
     __DREAME_SIM__?: {
       getSnapshot: () => SimSnapshot;
       getCameraView: () => CameraViewId;
       setCameraView: (view: CameraViewId) => void;
+      getSuctionPower: () => SuctionPower;
+      setSuctionPower: (power: SuctionPower) => void;
     };
   }
 }
@@ -159,6 +183,8 @@ window.__DREAME_SIM__ = {
   getSnapshot: () => controller.getSnapshot(),
   getCameraView: () => sceneManager.cameraRig.getView(),
   setCameraView: (view: CameraViewId) => setView(view),
+  getSuctionPower: () => controller.getSuctionPower(),
+  setSuctionPower: (power: SuctionPower) => setPower(power),
 };
 
 // Initial frame render

@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { DOCK_CONFIG, ROOM_CLEAN_ORDER } from '../src/simulation/apartmentLayout';
+import {
+  DOCK_CONFIG,
+  HEAVY_DIRT_ZONES,
+  ROOM_CLEAN_ORDER,
+} from '../src/simulation/apartmentLayout';
 import { OccupancyGrid } from '../src/simulation/occupancyGrid';
 import { RobotController } from '../src/simulation/robotController';
 import {
   BASE_SPEED_MPS,
+  HEAVY_DIRT_LOAD,
   MOP_LIFT_MM,
   MOP_MAX_EXTEND,
   ROBOT_RADIUS,
@@ -291,7 +296,7 @@ describe('RobotController', () => {
     let dockedAfterRun = false;
     let dockedEvents = 0;
 
-    for (let i = 0; i < 60000; i++) {
+    for (let i = 0; i < 80000; i++) {
       const res = ctrl.step(1 / 60);
       if (res.transitionEvent === 'docked') dockedEvents++;
       const snap = ctrl.getSnapshot();
@@ -428,5 +433,110 @@ describe('RobotController', () => {
       }
     }
     expect(sawDiningOrLiving).toBe(true);
+  });
+
+  it('exposes setSuctionPower and triggers SPOT_DEEP re-cleaning on heavy dirt below Max only', () => {
+    const zone = HEAVY_DIRT_ZONES[0]; // heavy-living (3.2, 1.05, r=0.34)
+    const runSweep = (power: 'silent' | 'normal' | 'max') => {
+      const grid = new OccupancyGrid();
+      const ctrl = new RobotController(grid);
+      ctrl.setSuctionPower(power);
+      expect(ctrl.getSnapshot().suctionPower).toBe(power);
+      ctrl.setSpeedMultiplier(4);
+
+      const internal = ctrl as unknown as {
+        state: string;
+        pose: { x: number; z: number; yaw: number };
+        waypoints: Array<{ x: number; z: number; roomId: string; mode: string }>;
+        waypointIndex: number;
+      };
+      internal.state = 'CLEANING';
+      internal.pose = { x: zone.x - 0.8, z: zone.z, yaw: Math.PI / 2 };
+      internal.waypoints = [
+        { x: zone.x + 0.85, z: zone.z, roomId: zone.roomId, mode: 'stripe' },
+        { x: zone.x + 1.15, z: zone.z, roomId: zone.roomId, mode: 'stripe' },
+      ];
+      internal.waypointIndex = 0;
+
+      let sawSpotDeep = false;
+      let sawMaxBadge = false;
+      const centerIdx =
+        grid.worldToCell(zone.x, zone.z).cz * grid.cols +
+        grid.worldToCell(zone.x, zone.z).cx;
+      let centerAfterFirstLeave = HEAVY_DIRT_LOAD;
+      let checkedFirstLeave = false;
+
+      for (let i = 0; i < 4000; i++) {
+        ctrl.step(0.05);
+        const snap = ctrl.getSnapshot();
+        if (snap.state === 'CLEANING' && snap.cleaningSubPhase === 'SPOT_DEEP') {
+          sawSpotDeep = true;
+        }
+        if (snap.activeBadges.includes('Max Suction')) {
+          sawMaxBadge = true;
+        }
+        if (!checkedFirstLeave && snap.pose.x > zone.x + zone.radius + 0.28) {
+          centerAfterFirstLeave = grid.dirtGrid[centerIdx];
+          checkedFirstLeave = true;
+        }
+        if (snap.state === 'RETURNING_HOME' || snap.state === 'DOCKING') {
+          break;
+        }
+      }
+
+      return {
+        sawSpotDeep,
+        sawMaxBadge,
+        centerAfterFirstLeave,
+        zoneStatus: grid.getHeavyZoneStatus(0),
+      };
+    };
+
+    const maxRes = runSweep('max');
+    expect(maxRes.sawMaxBadge).toBe(true);
+    expect(maxRes.sawSpotDeep).toBe(false);
+    expect(maxRes.centerAfterFirstLeave).toBe(0);
+
+    const normalRes = runSweep('normal');
+    expect(normalRes.sawSpotDeep).toBe(true);
+    expect(normalRes.centerAfterFirstLeave).toBeGreaterThan(0);
+    expect(normalRes.zoneStatus.dirty).toBe(0);
+
+    const silentRes = runSweep('silent');
+    expect(silentRes.sawSpotDeep).toBe(true);
+    expect(silentRes.centerAfterFirstLeave).toBeGreaterThan(0);
+    expect(silentRes.zoneStatus.dirty).toBe(0);
+  });
+
+  it('completes full autonomous cleans at silent and max power with >= 90% coverage and clean docking', () => {
+    for (const power of ['silent', 'max'] as const) {
+      const grid = new OccupancyGrid();
+      const ctrl = new RobotController(grid);
+      ctrl.setSuctionPower(power);
+      ctrl.setSpeedMultiplier(4);
+      ctrl.start();
+
+      const visited = new Set<string>();
+      let dockedAfterRun = false;
+
+      for (let i = 0; i < 20000; i++) {
+        ctrl.step(0.05);
+        const snap = ctrl.getSnapshot();
+        if (snap.state === 'CLEANING' || snap.state === 'RETURNING_HOME') {
+          expect(grid.isWalkableWorld(snap.pose.x, snap.pose.z)).toBe(true);
+          visited.add(snap.currentRoom);
+        }
+        if (i > 100 && snap.state === 'DOCKED_IDLE') {
+          dockedAfterRun = true;
+          break;
+        }
+      }
+
+      expect(dockedAfterRun).toBe(true);
+      for (const room of ROOM_CLEAN_ORDER) {
+        expect(visited.has(room)).toBe(true);
+      }
+      expect(ctrl.getSnapshot().cleanedPercent).toBeGreaterThanOrEqual(90);
+    }
   });
 });

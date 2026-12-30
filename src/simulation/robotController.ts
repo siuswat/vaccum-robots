@@ -1,5 +1,5 @@
-import { DOCK_CONFIG, ROOMS } from './apartmentLayout';
-import { planFullApartmentCoverage } from './coveragePlanner';
+import { DOCK_CONFIG, HEAVY_DIRT_ZONES, ROOMS } from './apartmentLayout';
+import { planFullApartmentCoverage, planHeavyZonePass } from './coveragePlanner';
 import { scanLidar } from './lidar';
 import { OccupancyGrid } from './occupancyGrid';
 import { findPath, hasLineOfSight } from './pathfinding';
@@ -18,6 +18,7 @@ import {
   SIDE_BRUSH_MAX_EXTEND,
   SimSnapshot,
   SpeedMultiplier,
+  SuctionPower,
   Vec2,
   Waypoint,
 } from './types';
@@ -64,6 +65,7 @@ export class RobotController {
   private maintenanceTimer = 0;
   private cleaningSubPhase: CleaningSubPhase = 'NONE';
   private speedMultiplier: SpeedMultiplier = 1;
+  private suctionPower: SuctionPower = 'normal';
 
   private pose: RobotPose = { ...DOCK_CONFIG.dockedPose };
   private linearSpeed = 0;
@@ -76,6 +78,8 @@ export class RobotController {
   private detourRetries = 0;
   private detourRemaining = 0;
   private homeRetries = 0;
+  private pendingHeavyZones = new Set<number>();
+  private heavyZonePasses = new Map<number, number>();
 
   // Actuators
   private lidarAngle = 0;
@@ -124,6 +128,9 @@ export class RobotController {
       this.detourRetries = 0;
       this.detourRemaining = 0;
       this.homeRetries = 0;
+      this.pendingHeavyZones.clear();
+      this.heavyZonePasses.clear();
+      this.grid.clearHeavyPassTracking();
       this.trail = [{ x: this.pose.x, z: this.pose.z }];
       this.visitedRooms = new Set<RoomId>(['living']);
       this.waypoints = planFullApartmentCoverage(
@@ -201,6 +208,8 @@ export class RobotController {
 
   public resetMess(): void {
     this.grid.resetCleanState();
+    this.pendingHeavyZones.clear();
+    this.heavyZonePasses.clear();
     this.trail = [{ x: this.pose.x, z: this.pose.z }];
 
     if (this.state === 'CLEANING') {
@@ -234,6 +243,14 @@ export class RobotController {
 
   public getSpeedMultiplier(): SpeedMultiplier {
     return this.speedMultiplier;
+  }
+
+  public setSuctionPower(power: SuctionPower): void {
+    this.suctionPower = power;
+  }
+
+  public getSuctionPower(): SuctionPower {
+    return this.suctionPower;
   }
 
   public step(rawDt: number): StepResult {
@@ -474,7 +491,9 @@ export class RobotController {
         ? 'PERIMETER'
         : activeWp.mode === 'stripe'
           ? 'STRIPES'
-          : 'TRANSIT'
+          : activeWp.mode === 'spot'
+            ? 'SPOT_DEEP'
+            : 'TRANSIT'
       : 'NONE';
 
     const onRug = this.grid.isPointOnRug(this.pose.x, this.pose.z);
@@ -543,13 +562,15 @@ export class RobotController {
     );
 
     const moveSpeed =
-      this.cleaningSubPhase === 'PERIMETER'
-        ? BASE_SPEED_MPS * 0.9
-        : this.cleaningSubPhase === 'TRANSIT'
-          ? BASE_SPEED_MPS * 1.12
-          : BASE_SPEED_MPS;
+      this.cleaningSubPhase === 'SPOT_DEEP'
+        ? BASE_SPEED_MPS * 0.85
+        : this.cleaningSubPhase === 'PERIMETER'
+          ? BASE_SPEED_MPS * 0.9
+          : this.cleaningSubPhase === 'TRANSIT'
+            ? BASE_SPEED_MPS * 1.12
+            : BASE_SPEED_MPS;
 
-    const finishedClean = this.followWaypoints(dt, moveSpeed);
+    let finishedClean = this.followWaypoints(dt, moveSpeed);
 
     // Update room visit tracking
     const curRoom = this.grid.getRoomAt(this.pose.x, this.pose.z);
@@ -557,7 +578,84 @@ export class RobotController {
 
     // Mark cleaned footprint on grid (and slightly wider on right when arms extended)
     const reachRadius = ROBOT_RADIUS + Math.max(this.sideBrushExtend, this.mopExtend) * 0.65;
-    this.grid.markCleanedDisc(this.pose.x, this.pose.z, reachRadius);
+    const cleanRes = this.grid.markCleanedDiscDetailed(
+      this.pose.x,
+      this.pose.z,
+      reachRadius,
+      this.suctionPower,
+    );
+    for (let i = 0; i < cleanRes.incompleteHeavyZones.length; i++) {
+      this.pendingHeavyZones.add(cleanRes.incompleteHeavyZones[i]);
+    }
+
+    // Re-queue multi-pass spot cleans for any heavy dirt patch that still needs passes
+    if (
+      this.pendingHeavyZones.size > 0 &&
+      (this.cleaningSubPhase !== 'SPOT_DEEP' || finishedClean)
+    ) {
+      for (const zIdx of Array.from(this.pendingHeavyZones)) {
+        const zone = HEAVY_DIRT_ZONES[zIdx];
+        if (!zone) {
+          this.pendingHeavyZones.delete(zIdx);
+          continue;
+        }
+        const outsideZone =
+          Math.hypot(this.pose.x - zone.x, this.pose.z - zone.z) >
+          zone.radius + 0.26;
+        if (!outsideZone && !finishedClean) continue;
+
+        if (finishedClean && !outsideZone) {
+          this.grid.releaseHeavyZonePass(zIdx);
+        }
+
+        const status = this.grid.getHeavyZoneStatus(zIdx);
+        const passes = this.heavyZonePasses.get(zIdx) ?? 0;
+        if (status.dirty > 0 && passes < 6) {
+          const spotWps = planHeavyZonePass(this.grid, this.pose, zIdx);
+          if (spotWps.length > 0) {
+            this.heavyZonePasses.set(zIdx, passes + 1);
+            this.pendingHeavyZones.delete(zIdx);
+            const nextOrig = this.waypoints[this.waypointIndex];
+            const resumeBridge: Waypoint[] = [];
+            if (nextOrig) {
+              const lastSpot = spotWps[spotWps.length - 1];
+              const bridgePts = findPath(
+                this.grid,
+                { x: lastSpot.x, z: lastSpot.z },
+                { x: nextOrig.x, z: nextOrig.z },
+              );
+              for (const p of bridgePts) {
+                if (
+                  Math.hypot(p.x - lastSpot.x, p.z - lastSpot.z) < 0.03 ||
+                  Math.hypot(p.x - nextOrig.x, p.z - nextOrig.z) < 0.03
+                ) {
+                  continue;
+                }
+                resumeBridge.push({
+                  x: p.x,
+                  z: p.z,
+                  roomId: this.grid.getRoomAt(p.x, p.z),
+                  mode: 'transit',
+                });
+              }
+            }
+            this.waypoints.splice(
+              this.waypointIndex,
+              0,
+              ...spotWps,
+              ...resumeBridge,
+            );
+            this.detourRetries = 0;
+            this.detourRemaining = 0;
+            finishedClean = false;
+            break;
+          }
+          this.pendingHeavyZones.delete(zIdx);
+        } else {
+          this.pendingHeavyZones.delete(zIdx);
+        }
+      }
+    }
 
     // Emit world positions of brushes and dual rear mop pads for live canvas layers
     const mopLocalZ = -0.075;
@@ -578,6 +676,8 @@ export class RobotController {
       sideBrushPos: toWorld(brushLocalX, brushLocalZ),
       wetMopActive: this.wetMopActive,
       radius: reachRadius,
+      suctionPower: this.suctionPower,
+      heavyDirtChanged: cleanRes.heavyDirtChanged,
     };
 
     if (finishedClean) {
@@ -733,6 +833,8 @@ export class RobotController {
 
     const activeBadges: string[] = [];
     if (this.state === 'CLEANING') {
+      if (this.suctionPower === 'max') activeBadges.push('Max Suction');
+      if (this.cleaningSubPhase === 'SPOT_DEEP') activeBadges.push('Deep Spot Clean');
       if (this.suctionBoost) activeBadges.push('Carpet Boost');
       if (this.mopLiftMm >= 5) activeBadges.push('10.5mm Mop Lift');
       if (this.sideBrushExtend > 0.01) activeBadges.push('SideReach™');
@@ -763,6 +865,7 @@ export class RobotController {
       cleanedM2: stats.cleanedM2,
       totalReachableM2: stats.totalReachableM2,
       speedMultiplier: this.speedMultiplier,
+      suctionPower: this.suctionPower,
       onRug,
       activeBadges,
       actuators: {
