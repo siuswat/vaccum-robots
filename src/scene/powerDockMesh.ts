@@ -119,13 +119,13 @@ export class PowerDockMesh {
       this.group.add(cheek);
     }
 
-    // Subtle arched side framing ribs on upper overhang mouth
+    // Flush subtle framing ribs on upper overhang mouth
     for (const sx of [-1, 1]) {
       const side = new THREE.Mesh(
-        this.track(new RoundedBoxGeometry(0.018, 0.075, 0.05, 2, 0.006)),
+        this.track(new RoundedBoxGeometry(0.018, 0.072, 0.048, 2, 0.005)),
         whiteMat,
       );
-      side.position.set(sx * (DOCK_WIDTH / 2 - 0.009), bayHeight + 0.018, towerDepth + 0.01);
+      side.position.set(sx * (DOCK_WIDTH / 2 - 0.009), bayHeight + 0.036, towerDepth - 0.022);
       side.castShadow = true;
       this.group.add(side);
     }

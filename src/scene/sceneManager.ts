@@ -38,45 +38,45 @@ export class SceneManager {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#eaeef2');
-    this.scene.fog = new THREE.Fog('#eaeef2', 20, 44);
+    this.scene.background = new THREE.Color('#dfe6ee');
+    this.scene.fog = new THREE.Fog('#dfe6ee', 20, 44);
 
     // Physically based room reflections for satin shell, metallic trim, and wet mop sheen
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     const roomEnv = new RoomEnvironment();
     this.envRT = this.pmremGenerator.fromScene(roomEnv, 0.04);
     this.scene.environment = this.envRT.texture;
-    this.scene.environmentIntensity = 0.72;
+    this.scene.environmentIntensity = 0.54;
     roomEnv.dispose();
 
-    // Lighting rig: warm daylight key through North/West windows + cool-sky hemisphere + soft fill
-    const hemi = new THREE.HemisphereLight('#f2f7ff', '#d5c7b2', 0.78);
+    // Lighting rig: warm golden daylight key through North/West windows + balanced sky/floor bounce
+    const hemi = new THREE.HemisphereLight('#eef5ff', '#ccbba2', 0.58);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight('#fff5e4', 2.05);
-    sun.position.set(-2.5, 11.5, -2.0);
+    const sun = new THREE.DirectionalLight('#fff2da', 2.45);
+    sun.position.set(-4.8, 8.8, -3.6);
     sun.target.position.set(APARTMENT_WIDTH / 2, 0, APARTMENT_DEPTH / 2);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.near = 1;
     sun.shadow.camera.far = 28;
-    sun.shadow.camera.left = -7.8;
-    sun.shadow.camera.right = 7.8;
-    sun.shadow.camera.top = 7.8;
-    sun.shadow.camera.bottom = -7.8;
+    sun.shadow.camera.left = -8.0;
+    sun.shadow.camera.right = 8.0;
+    sun.shadow.camera.top = 8.0;
+    sun.shadow.camera.bottom = -8.0;
     sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.025;
+    sun.shadow.normalBias = 0.024;
     this.scene.add(sun);
     this.scene.add(sun.target);
 
-    const fill = new THREE.DirectionalLight('#eef4ff', 0.42);
+    const fill = new THREE.DirectionalLight('#dce8f8', 0.36);
     fill.position.set(12, 7.5, 11);
     this.scene.add(fill);
 
     // Soft architectural ground studio backdrop far below slab
     const backdropGeo = new THREE.PlaneGeometry(80, 80);
     const backdropMat = new THREE.MeshStandardMaterial({
-      color: '#e3e8ee',
+      color: '#d8e0e8',
       roughness: 1.0,
       metalness: 0.0,
     });

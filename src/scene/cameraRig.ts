@@ -134,12 +134,12 @@ export class CameraRig {
     }
 
     if (view === 'follow') {
-      const desiredBack = 1.15;
+      const desiredBack = 1.32;
       const hit = this.grid.raycastRaw(x, z, -fwdX, -fwdZ, desiredBack);
-      const safeDist = hit.hit ? Math.max(0.42, hit.distance - 0.18) : desiredBack;
-      const camY = hit.hit && hit.distance < 0.85 ? 0.54 : 0.64;
+      const safeDist = hit.hit ? Math.max(0.5, hit.distance - 0.18) : desiredBack;
+      const camY = hit.hit && hit.distance < 0.85 ? 0.58 : 0.72;
       outPos.set(x - fwdX * safeDist, camY, z - fwdZ * safeDist);
-      outTarget.set(x + fwdX * 0.28, 0.09, z + fwdZ * 0.28);
+      outTarget.set(x + fwdX * 0.12, 0.06, z + fwdZ * 0.12);
       return;
     }
 

@@ -203,7 +203,7 @@ export class ApartmentScene {
 
   private makeWallMat(
     wall: WallSegment,
-    color = '#f4f1ea',
+    color = '#e8e1d5',
     roughness = 0.88,
   ): THREE.MeshStandardMaterial {
     const mat = this.track(
