@@ -2,23 +2,71 @@ import { OccupancyGrid } from './occupancyGrid';
 import { Vec2 } from './types';
 
 /**
- * Checks straight-line walkability by fine sampling along the segment.
+ * Checks straight-line walkability across every grid cell touched by the segment
+ * using exact 2D DDA traversal (with diagonal corner-cut prevention).
  */
 export function hasLineOfSight(grid: OccupancyGrid, a: Vec2, b: Vec2): boolean {
-  const dx = b.x - a.x;
-  const dz = b.z - a.z;
-  const dist = Math.hypot(dx, dz);
-  if (dist < 1e-4) return grid.isWalkableWorld(a.x, a.z);
+  const cs = grid.cellSize;
+  const x0 = a.x / cs;
+  const z0 = a.z / cs;
+  const x1 = b.x / cs;
+  const z1 = b.z / cs;
 
-  const step = 0.025;
-  const steps = Math.max(1, Math.ceil(dist / step));
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    if (!grid.isWalkableWorld(a.x + dx * t, a.z + dz * t)) {
-      return false;
-    }
+  let cx = Math.floor(x0);
+  let cz = Math.floor(z0);
+  const endCx = Math.floor(x1);
+  const endCz = Math.floor(z1);
+
+  if (!grid.isWalkableCell(cx, cz) || !grid.isWalkableCell(endCx, endCz)) {
+    return false;
   }
-  return true;
+  if (cx === endCx && cz === endCz) return true;
+
+  const dx = x1 - x0;
+  const dz = z1 - z0;
+  const stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
+  const stepZ = dz > 0 ? 1 : dz < 0 ? -1 : 0;
+  const tDeltaX = stepX !== 0 ? Math.abs(1 / dx) : Infinity;
+  const tDeltaZ = stepZ !== 0 ? Math.abs(1 / dz) : Infinity;
+  let tMaxX =
+    stepX > 0
+      ? (cx + 1 - x0) / dx
+      : stepX < 0
+        ? (cx - x0) / dx
+        : Infinity;
+  let tMaxZ =
+    stepZ > 0
+      ? (cz + 1 - z0) / dz
+      : stepZ < 0
+        ? (cz - z0) / dz
+        : Infinity;
+
+  const maxSteps = Math.abs(endCx - cx) + Math.abs(endCz - cz) + 4;
+  for (let i = 0; i < maxSteps; i++) {
+    if (cx === endCx && cz === endCz) return true;
+    const diff = tMaxX - tMaxZ;
+    if (Math.abs(diff) < 1e-9) {
+      if (
+        !grid.isWalkableCell(cx + stepX, cz) ||
+        !grid.isWalkableCell(cx, cz + stepZ)
+      ) {
+        return false;
+      }
+      cx += stepX;
+      cz += stepZ;
+      tMaxX += tDeltaX;
+      tMaxZ += tDeltaZ;
+    } else if (diff < 0) {
+      cx += stepX;
+      tMaxX += tDeltaX;
+    } else {
+      cz += stepZ;
+      tMaxZ += tDeltaZ;
+    }
+    if (!grid.isWalkableCell(cx, cz)) return false;
+  }
+
+  return cx === endCx && cz === endCz;
 }
 
 class MinHeap {

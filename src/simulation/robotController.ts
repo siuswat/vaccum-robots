@@ -2,7 +2,7 @@ import { DOCK_CONFIG, ROOMS } from './apartmentLayout';
 import { planFullApartmentCoverage } from './coveragePlanner';
 import { scanLidar } from './lidar';
 import { OccupancyGrid } from './occupancyGrid';
-import { findPath } from './pathfinding';
+import { findPath, hasLineOfSight } from './pathfinding';
 import {
   BASE_SPEED_MPS,
   CleanBrushEvent,
@@ -73,6 +73,9 @@ export class RobotController {
   private waypointIndex = 0;
   private undockRotating = false;
   private dockingAligning = false;
+  private detourRetries = 0;
+  private detourRemaining = 0;
+  private homeRetries = 0;
 
   // Actuators
   private lidarAngle = 0;
@@ -93,7 +96,6 @@ export class RobotController {
   private lidarHits: LidarHit[] = [];
   private trail: Vec2[] = [];
   private visitedRooms = new Set<RoomId>(['living']);
-  private lastRoomId: RoomId = 'living';
 
   constructor(grid: OccupancyGrid) {
     this.grid = grid;
@@ -119,6 +121,9 @@ export class RobotController {
       this.pausedFromState = null;
       this.undockRotating = false;
       this.dockingAligning = false;
+      this.detourRetries = 0;
+      this.detourRemaining = 0;
+      this.homeRetries = 0;
       this.trail = [{ x: this.pose.x, z: this.pose.z }];
       this.visitedRooms = new Set<RoomId>(['living']);
       this.waypoints = planFullApartmentCoverage(
@@ -165,6 +170,9 @@ export class RobotController {
     this.cleaningSubPhase = 'TRANSIT';
     this.dockingAligning = false;
     this.undockRotating = false;
+    this.detourRetries = 0;
+      this.detourRemaining = 0;
+    this.homeRetries = 0;
 
     if (fromState === 'UNDOCKING' && this.pose.z < 0.72) {
       // Straight back into dock from ramp
@@ -204,6 +212,8 @@ export class RobotController {
         curRoom,
       );
       this.waypointIndex = 0;
+      this.detourRetries = 0;
+      this.detourRemaining = 0;
     } else if (this.state === 'PAUSED' && this.pausedFromState === 'CLEANING') {
       const curRoom = this.grid.getRoomAt(this.pose.x, this.pose.z);
       this.visitedRooms = new Set<RoomId>([curRoom]);
@@ -213,6 +223,8 @@ export class RobotController {
         curRoom,
       );
       this.waypointIndex = 0;
+      this.detourRetries = 0;
+      this.detourRemaining = 0;
     }
   }
 
@@ -277,7 +289,6 @@ export class RobotController {
         this.state = 'DOCKED_IDLE';
         this.mopSpinSpeed = 0;
         this.sideBrushSpeed = 0;
-        transitionEvent = 'docked';
       }
       this.mopSpin += this.mopSpinSpeed * clampedDt;
       this.sideBrushExtend = moveToward(this.sideBrushExtend, 0, clampedDt * 0.2);
@@ -390,6 +401,9 @@ export class RobotController {
           this.dockPhase = 'AUTO_EMPTY';
           this.maintenanceTimer = 0;
           this.dockingAligning = false;
+          this.homeRetries = 0;
+          this.detourRetries = 0;
+      this.detourRemaining = 0;
           this.linearSpeed = 0;
           this.angularSpeed = 0;
           transitionEvent = 'docked';
@@ -412,10 +426,41 @@ export class RobotController {
 
       const done = this.followWaypoints(dt, BASE_SPEED_MPS * 1.12);
       if (done) {
-        this.state = 'DOCKING';
-        this.dockingAligning = true;
-        this.waypoints = [];
-        this.waypointIndex = 0;
+        const distToApproach = Math.hypot(
+          this.pose.x - DOCK_CONFIG.approachPoint.x,
+          this.pose.z - DOCK_CONFIG.approachPoint.z,
+        );
+        if (distToApproach > 0.14 && this.homeRetries < 4) {
+          const retryPath = findPath(
+            this.grid,
+            { x: this.pose.x, z: this.pose.z },
+            DOCK_CONFIG.approachPoint,
+          );
+          if (retryPath.length > 0) {
+            this.homeRetries++;
+            this.waypoints = retryPath.map((p) => ({
+              x: p.x,
+              z: p.z,
+              roomId: this.grid.getRoomAt(p.x, p.z),
+              mode: 'transit',
+            }));
+            this.waypointIndex = 0;
+            this.detourRetries = 0;
+      this.detourRemaining = 0;
+          } else {
+            this.homeRetries = 0;
+            this.state = 'DOCKING';
+            this.dockingAligning = true;
+            this.waypoints = [];
+            this.waypointIndex = 0;
+          }
+        } else {
+          this.homeRetries = 0;
+          this.state = 'DOCKING';
+          this.dockingAligning = true;
+          this.waypoints = [];
+          this.waypointIndex = 0;
+        }
       }
       this.sideBrushSpin += this.sideBrushSpeed * dt;
       this.mopSpin += this.mopSpinSpeed * dt;
@@ -458,24 +503,32 @@ export class RobotController {
     this.rightWallDist = rightHit.distance;
 
     const nearWallRight = Math.min(rightHit.distance, frontRightHit.distance) < 0.36;
-    const isEdgeMode = this.cleaningSubPhase === 'PERIMETER' || nearWallRight;
 
-    const maxSafeExtend = Math.max(0, rightHit.distance - ROBOT_RADIUS - 0.004);
+    const maxSafeSide = Math.max(
+      0,
+      Math.min(rightHit.distance, frontRightHit.distance) - (ROBOT_RADIUS + 0.018),
+    );
+    const maxSafeMop = Math.max(
+      0,
+      rightHit.distance - (ROBOT_RADIUS + 0.014),
+    );
     const targetSideExtend =
-      !isTransit && isEdgeMode
-        ? Math.min(SIDE_BRUSH_MAX_EXTEND, maxSafeExtend)
+      !isTransit && nearWallRight
+        ? Math.min(SIDE_BRUSH_MAX_EXTEND, maxSafeSide)
         : 0;
     const targetMopExtend =
-      !isTransit && !onRug && isEdgeMode
-        ? Math.min(MOP_MAX_EXTEND, maxSafeExtend)
+      !isTransit && !onRug && nearWallRight
+        ? Math.min(MOP_MAX_EXTEND, maxSafeMop)
         : 0;
 
-    this.sideBrushExtend = moveToward(
-      this.sideBrushExtend,
-      targetSideExtend,
-      dt * 0.22,
+    this.sideBrushExtend = Math.min(
+      moveToward(this.sideBrushExtend, targetSideExtend, dt * 0.22),
+      maxSafeSide,
     );
-    this.mopExtend = moveToward(this.mopExtend, targetMopExtend, dt * 0.2);
+    this.mopExtend = Math.min(
+      moveToward(this.mopExtend, targetMopExtend, dt * 0.2),
+      maxSafeMop,
+    );
 
     const targetLift = onRug || isTransit ? MOP_LIFT_MM : 0;
     this.mopLiftMm = moveToward(this.mopLiftMm, targetLift, dt * 42);
@@ -500,7 +553,6 @@ export class RobotController {
 
     // Update room visit tracking
     const curRoom = this.grid.getRoomAt(this.pose.x, this.pose.z);
-    this.lastRoomId = curRoom;
     this.visitedRooms.add(curRoom);
 
     // Mark cleaned footprint on grid (and slightly wider on right when arms extended)
@@ -538,10 +590,24 @@ export class RobotController {
     return { cleanEvent, transitionEvent };
   }
 
+  private advanceWaypoint(): void {
+    this.waypointIndex++;
+    if (this.detourRemaining > 0) {
+      this.detourRemaining--;
+      if (this.detourRemaining === 0) {
+        this.detourRetries = 0;
+      }
+    } else {
+      this.detourRetries = 0;
+    }
+  }
+
   private followWaypoints(dt: number, speed: number): boolean {
     if (this.waypointIndex >= this.waypoints.length) {
       this.linearSpeed = 0;
       this.angularSpeed = 0;
+      this.detourRetries = 0;
+      this.detourRemaining = 0;
       return true;
     }
 
@@ -555,8 +621,8 @@ export class RobotController {
       const dz = target.z - this.pose.z;
       const dist = Math.hypot(dx, dz);
 
-      if (dist < 0.045) {
-        this.waypointIndex++;
+      if (dist <= 0.012) {
+        this.advanceWaypoint();
         continue;
       }
 
@@ -578,22 +644,50 @@ export class RobotController {
       lastAngSpeed = deltaYaw / Math.max(dt, 1e-4);
 
       const moveDist = Math.min(dist, remainingMove);
-      const nextX = this.pose.x + (dx / dist) * moveDist;
-      const nextZ = this.pose.z + (dz / dist) * moveDist;
+      const snapToTarget = dist <= remainingMove;
+      const nextX = snapToTarget ? target.x : this.pose.x + (dx / dist) * moveDist;
+      const nextZ = snapToTarget ? target.z : this.pose.z + (dz / dist) * moveDist;
 
-      // Strict walkability safety guard — never clip through walls or obstacles
-      if (this.grid.isWalkableWorld(nextX, nextZ)) {
+      // Strict segment line-of-sight guard — never clip corners or skip blindly
+      if (hasLineOfSight(this.grid, this.pose, { x: nextX, z: nextZ })) {
         this.pose.x = nextX;
         this.pose.z = nextZ;
         this.wheelDistance += moveDist;
         totalMoved += moveDist;
         remainingMove -= moveDist;
-        if (dist <= moveDist + 0.02) {
-          this.waypointIndex++;
+        if (snapToTarget) {
+          this.advanceWaypoint();
         }
+      } else if (this.detourRetries < 4) {
+        const detour = findPath(
+          this.grid,
+          { x: this.pose.x, z: this.pose.z },
+          { x: target.x, z: target.z },
+        );
+        const filtered =
+          detour.length > 1 &&
+          Math.hypot(detour[0].x - this.pose.x, detour[0].z - this.pose.z) <= 0.012
+            ? detour.slice(1)
+            : detour;
+        if (filtered.length > 0) {
+          this.detourRetries++;
+          const detourWps: Waypoint[] = filtered.map((p, idx) => ({
+            x: p.x,
+            z: p.z,
+            roomId: this.grid.getRoomAt(p.x, p.z),
+            mode: idx === filtered.length - 1 ? target.mode : 'transit',
+          }));
+          this.waypoints.splice(this.waypointIndex, 1, ...detourWps);
+          this.detourRemaining =
+            this.detourRemaining > 0
+              ? this.detourRemaining - 1 + detourWps.length
+              : detourWps.length;
+        } else {
+          this.advanceWaypoint();
+        }
+        break;
       } else {
-        // Skip unreachable waypoint and re-route gently if stuck
-        this.waypointIndex++;
+        this.advanceWaypoint();
         break;
       }
     }
@@ -651,14 +745,16 @@ export class RobotController {
       activeBadges.push('10.5mm Dry Lift');
     }
 
+    const liveRoom = this.grid.getRoomAt(this.pose.x, this.pose.z);
+
     return {
       state: this.state,
       pausedFromState: this.pausedFromState,
       dockPhase: this.dockPhase,
       dockPhaseProgress: Math.max(0, Math.min(1, dockPhaseProgress)),
       cleaningSubPhase: this.cleaningSubPhase,
-      currentRoom: this.lastRoomId,
-      currentRoomLabel: getRoomLabel(this.lastRoomId),
+      currentRoom: liveRoom,
+      currentRoomLabel: getRoomLabel(liveRoom),
       pose: { ...this.pose },
       linearSpeed: this.linearSpeed,
       angularSpeed: this.angularSpeed,

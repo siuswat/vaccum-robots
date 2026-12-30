@@ -64,6 +64,7 @@ export class OccupancyGrid {
   public readonly rows: number;
   public readonly cellSize: number;
   public readonly rawBlocked: Uint8Array;
+  public readonly cameraBlocked: Uint8Array;
   public readonly walkable: Uint8Array;
   public readonly reachable: Uint8Array;
   public readonly roomGrid: Int8Array;
@@ -82,6 +83,7 @@ export class OccupancyGrid {
     const total = this.cols * this.rows;
 
     this.rawBlocked = new Uint8Array(total);
+    this.cameraBlocked = new Uint8Array(total);
     this.walkable = new Uint8Array(total);
     this.reachable = new Uint8Array(total);
     this.roomGrid = new Int8Array(total).fill(-1);
@@ -114,12 +116,14 @@ export class OccupancyGrid {
         }
 
         let blocked = false;
+        let camBlocked = false;
         let inflated = false;
 
         for (const wall of WALLS) {
           const d2 = pointToRectDistSq(x, z, wall.rect);
           if (d2 === 0) {
             blocked = true;
+            camBlocked = true;
             inflated = true;
             break;
           }
@@ -134,6 +138,7 @@ export class OccupancyGrid {
               const d2 = pointToRectDistSq(x, z, obs.rect);
               if (d2 === 0) {
                 blocked = true;
+                if (obs.height >= 0.4) camBlocked = true;
                 inflated = true;
                 break;
               }
@@ -146,6 +151,7 @@ export class OccupancyGrid {
               const dist = Math.hypot(dx, dz);
               if (dist <= obs.radius) {
                 blocked = true;
+                if (obs.height >= 0.4) camBlocked = true;
                 inflated = true;
                 break;
               }
@@ -157,6 +163,7 @@ export class OccupancyGrid {
         }
 
         this.rawBlocked[idx] = blocked ? 1 : 0;
+        this.cameraBlocked[idx] = camBlocked ? 1 : 0;
         this.walkable[idx] = inflated ? 0 : 1;
       }
     }
@@ -291,6 +298,41 @@ export class OccupancyGrid {
       const pz = oz + dz * dist;
       const { cx, cz } = this.worldToCell(px, pz);
       if (!this.inBounds(cx, cz) || this.rawBlocked[cz * this.cols + cx] === 1) {
+        return { hit: true, distance: dist, x: px, z: pz };
+      }
+      dist += step;
+    }
+
+    return {
+      hit: false,
+      distance: maxDist,
+      x: ox + dx * maxDist,
+      z: oz + dz * maxDist,
+    };
+  }
+
+  /**
+   * Raycast against camera-blocking geometry (walls and obstacles >= 0.4 m tall),
+   * ignoring low floor clutter like slippers and pet bowls.
+   */
+  public raycastCamera(
+    ox: number,
+    oz: number,
+    dirX: number,
+    dirZ: number,
+    maxDist = 6.5,
+  ): RaycastResult {
+    const len = Math.hypot(dirX, dirZ) || 1;
+    const dx = dirX / len;
+    const dz = dirZ / len;
+    const step = 0.025;
+    let dist = step;
+
+    while (dist <= maxDist) {
+      const px = ox + dx * dist;
+      const pz = oz + dz * dist;
+      const { cx, cz } = this.worldToCell(px, pz);
+      if (!this.inBounds(cx, cz) || this.cameraBlocked[cz * this.cols + cx] === 1) {
         return { hit: true, distance: dist, x: px, z: pz };
       }
       dist += step;

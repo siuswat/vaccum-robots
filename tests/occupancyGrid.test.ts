@@ -90,6 +90,25 @@ describe('OccupancyGrid and apartmentLayout', () => {
     expect(hit.z).toBeLessThan(0.15);
   });
 
+  it('raycastCamera ignores low floor clutter (slippers, pet bowls) while hitting walls and sofa', () => {
+    const grid = new OccupancyGrid();
+    // Slippers at (4.65, 1.35) are 0.09 m tall — camera ray passes right through toward north wall
+    const overSlippers = grid.raycastCamera(4.65, 1.8, 0, -1, 3.0);
+    expect(overSlippers.hit).toBe(true);
+    expect(overSlippers.z).toBeLessThan(0.15);
+
+    // Pet bowls at (6.14, 6.94) are 0.08 m tall — camera ray passes over them to south wall
+    const overBowls = grid.raycastCamera(6.14, 6.2, 0, 1, 2.0);
+    expect(overBowls.hit).toBe(true);
+    expect(overBowls.z).toBeGreaterThan(7.45);
+
+    // Sofa (0.78 m tall) at x ∈ [0.1, 0.98], z ∈ [1.48, 3.85] blocks camera rays
+    const hitSofa = grid.raycastCamera(1.6, 2.6, -1, 0, 2.0);
+    expect(hitSofa.hit).toBe(true);
+    expect(hitSofa.x).toBeGreaterThan(0.88);
+    expect(hitSofa.x).toBeLessThan(1.06);
+  });
+
   it('tracks cleaning stats and preserves discovered walls across resetCleanState', () => {
     const grid = new OccupancyGrid();
     const cell = grid.worldToCell(2.0, 0.05);

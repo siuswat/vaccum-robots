@@ -280,4 +280,153 @@ describe('RobotController', () => {
     advance(ctrl, 2.0);
     expect(['UNDOCKING', 'CLEANING']).toContain(ctrl.getSnapshot().state);
   });
+
+  it('completes a full autonomous clean at 1x speed and 60 FPS with >= 90% coverage and single docked event', () => {
+    const grid = new OccupancyGrid();
+    const ctrl = new RobotController(grid);
+    ctrl.setSpeedMultiplier(1);
+    ctrl.start();
+
+    const visited = new Set<string>();
+    let dockedAfterRun = false;
+    let dockedEvents = 0;
+
+    for (let i = 0; i < 60000; i++) {
+      const res = ctrl.step(1 / 60);
+      if (res.transitionEvent === 'docked') dockedEvents++;
+      const snap = ctrl.getSnapshot();
+      if (snap.state === 'CLEANING' || snap.state === 'RETURNING_HOME') {
+        expect(grid.isWalkableWorld(snap.pose.x, snap.pose.z)).toBe(true);
+        visited.add(snap.currentRoom);
+      }
+      if (i > 100 && snap.state === 'DOCKED_IDLE') {
+        dockedAfterRun = true;
+        break;
+      }
+    }
+
+    expect(dockedAfterRun).toBe(true);
+    expect(dockedEvents).toBe(1);
+    for (const room of ROOM_CLEAN_ORDER) {
+      expect(visited.has(room)).toBe(true);
+    }
+    expect(ctrl.getSnapshot().cleanedPercent).toBeGreaterThanOrEqual(90);
+  });
+
+  it('completes a full autonomous clean at 2x speed and 60 FPS with >= 90% coverage', () => {
+    const grid = new OccupancyGrid();
+    const ctrl = new RobotController(grid);
+    ctrl.setSpeedMultiplier(2);
+    ctrl.start();
+
+    const visited = new Set<string>();
+    let dockedAfterRun = false;
+
+    for (let i = 0; i < 35000; i++) {
+      ctrl.step(1 / 60);
+      const snap = ctrl.getSnapshot();
+      if (snap.state === 'CLEANING' || snap.state === 'RETURNING_HOME') {
+        expect(grid.isWalkableWorld(snap.pose.x, snap.pose.z)).toBe(true);
+        visited.add(snap.currentRoom);
+      }
+      if (i > 100 && snap.state === 'DOCKED_IDLE') {
+        dockedAfterRun = true;
+        break;
+      }
+    }
+
+    expect(dockedAfterRun).toBe(true);
+    for (const room of ROOM_CLEAN_ORDER) {
+      expect(visited.has(room)).toBe(true);
+    }
+    expect(ctrl.getSnapshot().cleanedPercent).toBeGreaterThanOrEqual(90);
+  });
+
+  it('returns to within 0.15 m of approachPoint before entering DOCKING from 15 positions across all 5 rooms', () => {
+    const grid = new OccupancyGrid();
+    const samples = [
+      // Living (3)
+      { x: 1.5, z: 1.1 },
+      { x: 2.8, z: 2.325 },
+      { x: 4.9, z: 1.9 },
+      // Dining (3)
+      { x: 6.1, z: 1.0 },
+      { x: 7.6, z: 3.65 },
+      { x: 8.8, z: 3.1 },
+      // Kitchen (3)
+      { x: 6.4, z: 4.9 },
+      { x: 7.6, z: 5.5 },
+      { x: 8.3, z: 6.3 },
+      // Hallway (3)
+      { x: 4.8, z: 4.9 },
+      { x: 4.8, z: 5.7 },
+      { x: 4.8, z: 6.5 },
+      // Bedroom (3)
+      { x: 2.9, z: 4.9 },
+      { x: 2.9, z: 5.8 },
+      { x: 1.4, z: 4.8 },
+    ];
+
+    for (const pos of samples) {
+      expect(grid.isWalkableWorld(pos.x, pos.z)).toBe(true);
+      const ctrl = new RobotController(grid);
+      ctrl.setSpeedMultiplier(2);
+      const internal = ctrl as unknown as {
+        state: string;
+        pose: { x: number; z: number; yaw: number };
+      };
+      internal.state = 'CLEANING';
+      internal.pose = { x: pos.x, z: pos.z, yaw: Math.PI };
+
+      expect(ctrl.goHome()).toBe(true);
+      let enteredDocking = false;
+      for (let i = 0; i < 6000; i++) {
+        ctrl.step(1 / 60);
+        const snap = ctrl.getSnapshot();
+        if (snap.state === 'RETURNING_HOME') {
+          expect(grid.isWalkableWorld(snap.pose.x, snap.pose.z)).toBe(true);
+        }
+        if (snap.state === 'DOCKING') {
+          const dist = Math.hypot(
+            snap.pose.x - DOCK_CONFIG.approachPoint.x,
+            snap.pose.z - DOCK_CONFIG.approachPoint.z,
+          );
+          expect(dist).toBeLessThanOrEqual(0.15);
+          enteredDocking = true;
+          break;
+        }
+      }
+      expect(enteredDocking).toBe(true);
+    }
+  });
+
+  it('reports live current room when paused during RETURNING_HOME', () => {
+    const grid = new OccupancyGrid();
+    const ctrl = new RobotController(grid);
+    ctrl.setSpeedMultiplier(2);
+    const internal = ctrl as unknown as {
+      state: string;
+      pose: { x: number; z: number; yaw: number };
+    };
+    internal.state = 'CLEANING';
+    internal.pose = { x: 7.6, z: 5.5, yaw: 0 };
+
+    expect(ctrl.goHome()).toBe(true);
+    let sawDiningOrLiving = false;
+    for (let i = 0; i < 3000; i++) {
+      ctrl.step(1 / 60);
+      const snap = ctrl.getSnapshot();
+      expect(snap.currentRoom).toBe(grid.getRoomAt(snap.pose.x, snap.pose.z));
+      if (snap.currentRoom === 'dining') {
+        expect(ctrl.pause()).toBe(true);
+        const pausedSnap = ctrl.getSnapshot();
+        expect(pausedSnap.state).toBe('PAUSED');
+        expect(pausedSnap.currentRoom).toBe('dining');
+        expect(pausedSnap.currentRoomLabel).toBe('Dining Area');
+        sawDiningOrLiving = true;
+        break;
+      }
+    }
+    expect(sawDiningOrLiving).toBe(true);
+  });
 });

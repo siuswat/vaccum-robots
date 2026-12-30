@@ -70,7 +70,7 @@ export class CameraRig {
   public setView(view: CameraViewId): void {
     if (view === this.activeView && !this.transitioning) return;
 
-    if (this.activeView === 'orbit') {
+    if (this.activeView === 'orbit' && !this.transitioning) {
       this.savedOrbitPos.copy(this.camera.position);
       this.savedOrbitTarget.copy(this.controls.target);
     }
@@ -120,6 +120,10 @@ export class CameraRig {
     const fwdZ = Math.cos(yaw);
     const rightX = -Math.cos(yaw);
     const rightZ = Math.sin(yaw);
+    const isDockedOrDocking =
+      snapshot.state === 'DOCKED_IDLE' ||
+      snapshot.state === 'DOCKING' ||
+      snapshot.state === 'DOCK_MAINTENANCE';
 
     if (view === 'orbit') {
       outPos.copy(this.savedOrbitPos);
@@ -134,10 +138,19 @@ export class CameraRig {
     }
 
     if (view === 'follow') {
+      if (isDockedOrDocking) {
+        // Open Living Room front-side 3/4 view showing PowerDock, robot & wash steam
+        outPos.set(x + 0.56, 0.58, z + 0.96);
+        outTarget.set(x, 0.16, z - 0.04);
+        return;
+      }
       const desiredBack = 1.32;
-      const hit = this.grid.raycastRaw(x, z, -fwdX, -fwdZ, desiredBack);
-      const safeDist = hit.hit ? Math.max(0.5, hit.distance - 0.18) : desiredBack;
-      const camY = hit.hit && hit.distance < 0.85 ? 0.58 : 0.72;
+      const hit = this.grid.raycastCamera(x, z, -fwdX, -fwdZ, desiredBack);
+      const safeDist = hit.hit
+        ? Math.max(0.08, hit.distance - 0.14)
+        : desiredBack;
+      const tightFactor = 1 - Math.min(1, safeDist / desiredBack);
+      const camY = 0.72 + tightFactor * 0.44;
       outPos.set(x - fwdX * safeDist, camY, z - fwdZ * safeDist);
       outTarget.set(x + fwdX * 0.12, 0.06, z + fwdZ * 0.12);
       return;
@@ -153,24 +166,50 @@ export class CameraRig {
       return;
     }
 
-    // 'edge': Grazing rear-right macro view clamped inside drywall so SideReach™ + MopExtend™ stay framed cleanly
+    // 'edge': Grazing macro view cleanly inside walls & PowerDock
+    if (isDockedOrDocking) {
+      outPos.set(x + 0.44, 0.24, z + 0.56);
+      outTarget.set(x - 0.04, 0.08, z + 0.02);
+      return;
+    }
     const offX = rightX * 0.34 - fwdX * 0.5;
     const offZ = rightZ * 0.34 - fwdZ * 0.5;
     const offDist = Math.hypot(offX, offZ);
-    const ray = this.grid.raycastRaw(x, z, offX / offDist, offZ / offDist, offDist + 0.08);
+    const ray = this.grid.raycastCamera(x, z, offX / offDist, offZ / offDist, offDist + 0.08);
     const clampedDist = ray.hit
-      ? Math.max(0.28, ray.distance - 0.09)
+      ? Math.max(0.08, ray.distance - 0.09)
       : offDist;
     const scale = clampedDist / offDist;
 
-    // Slight lift when wall pushes camera close so we still look cleanly over the flank
-    const liftY = scale < 0.72 ? 0.3 : 0.24;
+    // Lift smoothly when a wall pulls camera inward so right flank stays framed clearly
+    const liftY = 0.24 + (1 - Math.min(1, scale)) * 0.2;
     outPos.set(x + offX * scale, liftY, z + offZ * scale);
     outTarget.set(
       x + rightX * 0.14 + fwdX * 0.04,
       0.032,
       z + rightZ * 0.14 + fwdZ * 0.04,
     );
+  }
+
+  private clampCameraInsideWalls(
+    robotX: number,
+    robotZ: number,
+    pos: THREE.Vector3,
+  ): void {
+    const dx = pos.x - robotX;
+    const dz = pos.z - robotZ;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 0.05) {
+      const hit = this.grid.raycastCamera(robotX, robotZ, dx / dist, dz / dist, dist);
+      if (hit.hit) {
+        const safe = Math.max(0.08, hit.distance - 0.08);
+        const s = safe / dist;
+        pos.x = robotX + dx * s;
+        pos.z = robotZ + dz * s;
+      }
+    }
+    pos.x = THREE.MathUtils.clamp(pos.x, 0.16, APARTMENT_WIDTH - 0.16);
+    pos.z = THREE.MathUtils.clamp(pos.z, 0.16, APARTMENT_DEPTH - 0.16);
   }
 
   public update(dt: number, snapshot: SimSnapshot): void {
@@ -228,6 +267,9 @@ export class CameraRig {
 
     this.smoothedPos.lerp(this.tmpPos, kPos);
     this.smoothedTarget.lerp(this.tmpTarget, kTgt);
+    if (this.activeView === 'follow' || this.activeView === 'edge') {
+      this.clampCameraInsideWalls(snapshot.pose.x, snapshot.pose.z, this.smoothedPos);
+    }
     this.camera.position.copy(this.smoothedPos);
     this.currentTarget.copy(this.smoothedTarget);
     this.camera.lookAt(this.currentTarget);
