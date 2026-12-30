@@ -90,12 +90,20 @@ export class HudController {
       document.querySelectorAll<HTMLButtonElement>('.power-btn'),
     );
 
-    this.isMinimapOpen = !window.matchMedia('(max-width: 640px)').matches;
+    const mobileMq = window.matchMedia('(max-width: 640px)');
+    this.isMinimapOpen = !mobileMq.matches;
     this.btnMinimapToggle.setAttribute(
       'aria-expanded',
       String(this.isMinimapOpen),
     );
     this.minimapBody.hidden = !this.isMinimapOpen;
+    mobileMq.addEventListener('change', (e) => {
+      if (e.matches && this.isMinimapOpen) {
+        this.isMinimapOpen = false;
+        this.btnMinimapToggle.setAttribute('aria-expanded', 'false');
+        this.minimapBody.hidden = true;
+      }
+    });
 
     this.btnStart.addEventListener('click', () => {
       if (this.btnStart.getAttribute('aria-disabled') === 'true') return;

@@ -518,11 +518,16 @@ button[aria-disabled='true'] {
   }
   .status-card {
     min-inline-size: 0;
-    max-inline-size: calc(100vw - 110px);
+    max-inline-size: calc(100vw - 124px);
     padding: 9px 12px;
+  }
+  .status-meta {
+    flex-wrap: wrap;
+    gap: 2px 6px;
   }
   .minimap-card {
     width: 164px;
+    margin-top: 74px;
   }
   #minimap-canvas {
     width: 146px;
