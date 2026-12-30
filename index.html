@@ -16,6 +16,128 @@
         aria-label="Interactive 3D apartment vacuum robot simulation"
       ></canvas>
     </main>
+
+    <!-- Top-left status pill -->
+    <header class="hud-top-left" aria-label="Robot status">
+      <div class="glass-card status-card">
+        <div class="status-title-row">
+          <span class="status-dot" id="status-dot" aria-hidden="true"></span>
+          <h1>Dreame L50 Ultra CE</h1>
+        </div>
+        <div class="status-meta">
+          <span id="status-text" class="status-label">Docked · Ready</span>
+          <span class="meta-sep" aria-hidden="true">·</span>
+          <span id="clean-progress" class="metric-text">0% · 0.0 m²</span>
+        </div>
+        <div class="feature-badges" id="feature-badges" aria-label="Active robot features"></div>
+        <div class="progress-track" aria-hidden="true">
+          <div class="progress-fill" id="progress-fill"></div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Top-right battery (locked at 100%) + collapsible LiDAR Mini-Map -->
+    <aside class="hud-top-right" aria-label="Battery and LiDAR map">
+      <div class="glass-card battery-pill" aria-label="Battery level 100 percent">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="2" y="7" width="17" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2" />
+          <rect x="4.5" y="9.5" width="12" height="5" rx="1" fill="currentColor" />
+          <path d="M21 10v4" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+        <span class="battery-value">100%</span>
+      </div>
+
+      <div class="glass-card minimap-card" id="minimap-card">
+        <button
+          type="button"
+          class="minimap-toggle"
+          id="btn-minimap-toggle"
+          aria-expanded="true"
+          aria-controls="minimap-body"
+        >
+          <span>LiDAR Map</span>
+          <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <div class="minimap-body" id="minimap-body">
+          <canvas
+            id="minimap-canvas"
+            width="192"
+            height="152"
+            aria-label="Live 2D LiDAR floor map showing walls, cleaned area, and robot path"
+          ></canvas>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Bottom floating dock: Camera Views + Transport + Utilities -->
+    <footer class="hud-bottom">
+      <div class="glass-card control-dock">
+        <nav class="control-group view-group" aria-label="Camera views">
+          <button type="button" class="pill-btn view-btn" id="btn-view-orbit" data-view="orbit" aria-pressed="true">
+            <kbd>1</kbd> Orbit
+          </button>
+          <button type="button" class="pill-btn view-btn" id="btn-view-follow" data-view="follow" aria-pressed="false">
+            <kbd>2</kbd> Follow
+          </button>
+          <button type="button" class="pill-btn view-btn" id="btn-view-pov" data-view="pov" aria-pressed="false">
+            <kbd>3</kbd> Robot POV
+          </button>
+          <button type="button" class="pill-btn view-btn" id="btn-view-edge" data-view="edge" aria-pressed="false">
+            <kbd>4</kbd> Edge Close-Up
+          </button>
+          <button type="button" class="pill-btn view-btn" id="btn-view-topdown" data-view="topdown" aria-pressed="false">
+            <kbd>5</kbd> Top-Down
+          </button>
+        </nav>
+
+        <div class="dock-divider" aria-hidden="true"></div>
+
+        <div class="control-row-secondary">
+          <div class="control-group transport-group" role="group" aria-label="Robot controls">
+            <button type="button" class="primary-btn" id="btn-start">
+              <svg class="icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M4.2 2.8l9 5.2-9 5.2V2.8z" fill="currentColor" />
+              </svg>
+              <span>Start</span>
+            </button>
+            <button type="button" class="action-btn" id="btn-pause" aria-disabled="true">
+              <svg class="icon" viewBox="0 0 16 16" aria-hidden="true">
+                <rect x="3.5" y="2.8" width="3.2" height="10.4" rx="1" fill="currentColor" />
+                <rect x="9.3" y="2.8" width="3.2" height="10.4" rx="1" fill="currentColor" />
+              </svg>
+              <span>Pause</span>
+            </button>
+            <button type="button" class="action-btn" id="btn-home" aria-disabled="true">
+              <svg class="icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2.2 7.5L8 2.8l5.8 4.7v5.7a1 1 0 0 1-1 1H3.2a1 1 0 0 1-1-1V7.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+                <path d="M6.2 14.2V9.8h3.6v4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+              </svg>
+              <span>Home</span>
+            </button>
+          </div>
+
+          <div class="dock-divider" aria-hidden="true"></div>
+
+          <div class="control-group utility-group" role="group" aria-label="Simulation options">
+            <button type="button" class="util-btn" id="btn-reset">Reset Mess</button>
+            <button type="button" class="util-btn speed-btn" id="btn-speed" aria-label="Simulation speed 1x. Click to cycle speed">1×</button>
+            <button type="button" class="util-btn" id="btn-lidar" aria-pressed="false">LiDAR Rays</button>
+            <button type="button" class="util-btn" id="btn-sound" aria-pressed="true" aria-label="Sound on. Click to mute">
+              <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" id="sound-icon">
+                <path d="M2.5 6h2.8l3.5-3v10l-3.5-3H2.5V6z" fill="currentColor" />
+                <path d="M11.3 5.2a4 4 0 0 1 0 5.6M13.2 3.3a6.5 6.5 0 0 1 0 9.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+              </svg>
+              <span>Sound</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </footer>
+
+    <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
