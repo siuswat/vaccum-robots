@@ -22,10 +22,10 @@ The user wants a relaxing, visually rich **3D vacuum robot simulation game** mod
   - Pressing **Home** retracts flex arms, raises mops for dry transit, computes an A\* shortest path around obstacles back to the PowerDock approach point, rotates 180°, backs onto the ramp, and runs dock maintenance.
   - **Battery stays permanently at 100%** in all states (never drains, never triggers low-battery recall).
 - **5 switchable camera views** (keys `1`–`5` or HUD buttons) with smooth cubic-eased transitions (~0.55 s):
-  1. **Orbit (Dollhouse)** *(default)* — free damped orbit/zoom over the full flat.
-  2. **Follow** — smooth low chase camera trailing behind the robot with wall-avoidance pull-in.
+  1. **Orbit (Dollhouse)** *(default)* — free 360° damped orbit/zoom over the full flat; tall North/West exterior walls auto-fade cleanly when the camera moves behind them (while keeping directional window shadows intact via shadow casting), and interior partitions stay softly cutaway-height (`1.55 m`).
+  2. **Follow** — smooth low chase camera trailing behind the robot with wall-avoidance raycast pull-in.
   3. **Robot POV** — first-person bumper/LiDAR-height floor view (side brush peeking at lower right).
-  4. **Edge Close-Up** — low right-flank macro angle framed on the extending SideReach™ brush, swinging MopExtend™ pad, 10.5 mm rug lift, and fresh damp mop sheen.
+  4. **Edge Close-Up** — low grazing rear-right macro angle framed along the robot's right flank (seeing the extending SideReach™ brush, swinging MopExtend™ pad, 10.5 mm rug lift, and damp mop sheen), with raycast pull-in so it never clips inside walls or drywall during tight edge hugging.
   5. **Top-Down** — architectural bird's-eye view of the entire flat to watch systematic cleaning stripes fill room by room.
 - **Satisfying visible cleaning feedback**:
   - High-craft multi-room apartment (`9.6 m × 7.6 m`) with 5 rooms (Living Room, Dining Area, Kitchen, Bedroom, Hallway/Entryway), realistic beveled furniture, sunlit windows, hardwood/tile/rug materials, and a one-click **Reset Mess** button to re-dirty the floor anytime.
@@ -46,8 +46,9 @@ The user wants a relaxing, visually rich **3D vacuum robot simulation game** mod
 
 ## 3. Constraints
 
-- **Offline/static browser app** living inside the `siuswat/vaccum-robots` repository (no external runtime API dependencies, no external 3D model URLs that could break — all 3D geometry and PBR textures are procedurally generated cleanly in code).
-- **60 FPS smoothness** with `devicePixelRatio` capped at `2` and fixed/clamped simulation timestep (`dt <= 0.05 s`) so tab switching never causes tunneling.
+- **Offline/static HTTP web app** living inside the `siuswat/vaccum-robots` repository (no external runtime API dependencies, no external 3D model URLs — all 3D geometry and PBR textures are procedurally generated cleanly in code). Builds with Vite (`base: './'`) as standard ES-module static files in `dist/` for HTTP hosting (e.g., `npm run dev` / `npm run preview` / GitHub Pages), not `file://` direct open.
+- **Desktop-first responsive layout**: tuned primarily for desktop browsers with WebGL2 and keyboard shortcuts, while adapting cleanly to tablet/mobile viewports (touch orbit controls, collapsible mini-map, wrapping bottom control bar, and `devicePixelRatio` capped at `2`).
+- **60 FPS smoothness** with fixed/clamped simulation timestep (`dt <= 0.05 s`) so tab switching never causes tunneling.
 - **Single source of truth for geometry & collision**: apartment room walls, doorways, rugs, PowerDock, and furniture obstacle footprints are defined once in a shared layout module and consumed by both the 3D scene builder and the `0.05 m` occupancy grid.
 - **Modern web accessibility & clean styling**: semantic HTML, Vanilla CSS (no Tailwind), keyboard shortcuts (`Space` Start/Pause, `H` Home, `1`–`5` views), crisp frosted-glass light HUD.
 
@@ -70,10 +71,10 @@ The user wants a relaxing, visually rich **3D vacuum robot simulation game** mod
      - PowerDock™ against North wall at `x = 1.15, z = 0.08` facing `+Z` (approach point `(1.15, 1.10)`, `> 0.75 m` side clearance, `> 1.2 m` front clearance).
      - TV console (`x ∈ [2.15, 4.55], z ∈ [0.08, 0.52]`), potted monstera near `(4.95, 0.45)`, L-sofa along West wall (`x ∈ [0.10, 0.98], z ∈ [1.25, 3.70]`), lounge armchair (`x ∈ [4.25, 5.05], z ∈ [2.95, 3.75]`).
      - Low-pile woven area rug (`x ∈ [1.55, 4.05], z ∈ [1.45, 3.25]`, `0.008 m` thick) — primary **10.5 mm mop lift + Carpet Boost** showcase.
-     - Rounded oak coffee table (`x ∈ [2.15, 3.45], z ∈ [1.95, 2.70]`, top height `0.42 m`) on 4 slim corner legs (`radius 0.035 m`, spaced `> 0.65 m` apart) so the `0.097 m` tall robot glides right under the tabletop and weaves around its legs.
+     - Rounded oak coffee table (`x ∈ [2.15, 3.45], z ∈ [1.95, 2.70]`, top height `0.42 m`) on 4 slim corner legs (`radius 0.035 m`, centers inset `0.05 m` at `x = 2.20 / 3.40`, `z = 2.00 / 2.65` → `0.65 m` center-to-center depth spacing, leaving clear passable corridors under `0.21 m` inflation) so the `0.097 m` tall robot glides right under the tabletop and weaves around its legs.
      - Pair of house slippers (`x = 4.65, z = 1.35`) as a visible 3DAdapt™ floor obstacle.
   2. **Dining Area** (`x ∈ [5.4, 9.6], z ∈ [0.0, 4.2]`, continuous warm oak planks, open to Living Room):
-     - Dining table (`x ∈ [6.65, 8.55], z ∈ [1.35, 2.65]`, top height `0.75 m`) on 4 slim corner legs + 4 staggered slim-legged dining chairs with `≥ 0.55 m` clear perimeter walkways; sideboard against East/North wall.
+     - Dining table (`x ∈ [6.65, 8.55], z ∈ [1.35, 2.65]`, top height `0.75 m`) on 4 slim corner legs + 4 staggered dining chairs modeled as **solid padded obstacle footprints** (our call: prevents unrealistic chair-leg trapping while keeping clean perimeter walkways `≥ 0.55 m` and allowing the robot to glide through the open ends under the table); sideboard against East/North wall.
   3. **Bedroom** (`x ∈ [0.0, 4.0], z ∈ [4.2, 7.6]`, warm oak planks; doorway to Hallway on `x = 4.0, z ∈ [4.6, 5.7]`):
      - Low platform bed against West wall (`x ∈ [0.10, 2.15], z ∈ [5.15, 6.85]`), two nightstands (`x ∈ [0.10, 0.60]`, at `z ∈ [4.45, 4.95]` and `z ∈ [7.00, 7.45]`), wardrobe (`x ∈ [2.60, 3.85], z ∈ [7.00, 7.50]`), and a woven bedside runner rug (`x ∈ [2.35, 3.45], z ∈ [5.25, 6.75]`) as a second carpet-lift showcase.
   4. **Hallway / Entryway** (`x ∈ [4.0, 5.6], z ∈ [4.2, 7.6]`, oak planks; open north at `z = 4.2`, doorways to Bedroom at `x = 4.0, z ∈ [4.6, 5.7]` and Kitchen at `x = 5.6, z ∈ [4.6, 5.7]`):
@@ -82,7 +83,9 @@ The user wants a relaxing, visually rich **3D vacuum robot simulation game** mod
      - L-shaped cabinetry along East wall (`x ∈ [8.95, 9.52], z ∈ [4.35, 7.50]`) and South wall (`x ∈ [6.80, 8.95], z ∈ [6.95, 7.50]`) with recessed toe-kick, quartz counter, sink/cooktop, refrigerator, and a pet feeding mat with bowls near `(6.10, 6.95)` as a 3DAdapt™ obstacle.
 
 ### 5.2 Autonomous Cleaning & State Machine
-- **Grid**: `0.05 m` occupancy grid (`192 × 152` cells) with obstacle inflation (`robotRadius 0.175 m + clearance 0.035 m = 0.21 m`) for guaranteed collision-free planning.
+- **Grid & Pre-Mapped Planning** *(our call)*: `0.05 m` occupancy grid (`192 × 152` cells) with obstacle inflation (`robotRadius 0.175 m + clearance 0.035 m = 0.21 m`) for guaranteed collision-free **pre-mapped navigation** (fixed room order + A\* over the shared layout grid). The 2D LiDAR mini-map **progressively reveals walls and scanned floor** via live virtual laser rays for authentic Pathfinder™ visual discovery while keeping navigation deterministic.
+- **Arm Extension Clamping** *(our call)*: Rather than raising global inflation above `0.21 m` (which would narrow under-table clearances), `SideReach™` (`+45 mm` target) and `MopExtend™` (`+40 mm` target) visually clamp their throw to the live right-side raycast distance minus `~3 mm` so pads and brush kiss baseboards/legs cleanly without piercing geometry.
+- **Drive Speed & Presets** *(our call)*: Base speed at **`1×` is `0.45 m/s`** (smooth, watchable pacing — finishes the apartment in roughly ~9–11 min rather than 20+ min at raw `0.28 m/s`), with HUD speed presets **`1× / 2× / 4×`** (`0.45 / 0.90 / 1.80 m/s`, ~2.5 min full run at `4×`). Turning and dock approach scale smoothly to remain graceful at all speeds.
 - **States & Transitions**:
   - `DOCKED_IDLE` — Seated in PowerDock, battery `100%`. `Start` → `UNDOCKING`.
   - `UNDOCKING` — Reverses `0.65 m` off ramp to `(1.15, 1.10)`, rotates 180°, enters `CLEANING`.
@@ -92,7 +95,7 @@ The user wants a relaxing, visually rich **3D vacuum robot simulation game** mod
   - `DOCKING` — Aligns rear toward dock (`yaw = 0` facing `+Z`), reverses slowly onto PowerDock ramp until seated at `(1.15, 0.30)`, enters `DOCK_MAINTENANCE`.
   - `DOCK_MAINTENANCE` — Plays ~6 s automated sequence (`Auto-Empty` 2 s → `80°C Hot-Water Mop Wash` 2.5 s → `Hot-Air Dry` 1.5 s) then enters `DOCKED_IDLE`. Interruptible immediately by **Start**.
 - **Edge Cases**:
-  - Pressing **Reset Mess** regenerates dirt mask, clears wet sheen, respawns 3D debris, and resets cleaned % to `0%`; if currently `CLEANING` or `PAUSED`, cleanly rebuilds the full-home coverage queue starting from the current room; if `DOCKED_IDLE`, remains docked ready for Start.
+  - Pressing **Reset Mess** regenerates dirt mask, clears wet sheen, clears cleaned path trail on the mini-map (keeping already-mapped walls intact, like a real robot vacuum), respawns 3D debris, and resets cleaned % to `0%`; if currently `CLEANING` or `PAUSED`, cleanly rebuilds the full-home coverage queue starting from the current room; if `DOCKED_IDLE`, remains docked ready for Start.
   - Pressing inapplicable controls (`Pause` while docked/paused, `Start` while actively cleaning, `Home` while docked/homing) is cleanly disabled / no-op.
 
 ### 5.3 Visual Quality & HUD Design (Our Calls)
@@ -101,7 +104,7 @@ The user wants a relaxing, visually rich **3D vacuum robot simulation game** mod
 - **HUD**: Minimal frosted-glass light theme keeping the 3D apartment front and center:
   - Top-left: Status pill (`Dreame L50 Ultra CE`, state + room + active feature badge such as `MopExtend`, `SideReach`, or `Carpet Boost · 10.5mm Lift`, plus cleaned `%` & `m²`).
   - Top-right: Permanent `100%` battery indicator + collapsible live **2D LiDAR Mini-Map**.
-  - Bottom-center: 5 camera view buttons (`1`–`5`), primary `[Start] [Pause] [Home]` buttons, plus compact `[Reset Mess]`, `[1×/2× Speed]`, `[LiDAR Rays]`, and `[Mute/Sound]` toggles.
+  - Bottom-center: 5 camera view buttons (`1`–`5`), primary `[Start] [Pause] [Home]` buttons, plus compact `[Reset Mess]`, `[1×/2×/4× Speed]`, `[LiDAR Rays]`, and `[Mute/Sound]` toggles.
   - Optional gentle Web Audio soundscape (subtle low-pass vacuum hum + soft chime on Start/Pause/Home, unlocked on user click, muteable anytime).
 
 ## 6. What Is Left to the Builder
