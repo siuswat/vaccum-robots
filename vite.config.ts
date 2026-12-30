@@ -6,6 +6,13 @@ export default defineConfig({
     target: 'es2022',
     outDir: 'dist',
     assetsDir: 'assets',
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-three': ['three'],
+        },
+      },
+    },
   },
   test: {
     environment: 'node',

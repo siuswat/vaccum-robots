@@ -11,7 +11,7 @@
   --accent: #0f766e;
   --accent-hover: #115e59;
   --accent-soft: rgba(15, 118, 110, 0.12);
-  --emerald: #059669;
+  --emerald: #047857;
   --amber: #d97706;
   --sky: #0284c7;
 
@@ -466,7 +466,8 @@ button[aria-disabled='true'] {
     right: 10px;
   }
   .status-card {
-    min-inline-size: 185px;
+    min-inline-size: 0;
+    max-inline-size: calc(100vw - 110px);
     padding: 9px 12px;
   }
   .minimap-card {

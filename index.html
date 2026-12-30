@@ -34,7 +34,7 @@
           <span class="meta-sep" aria-hidden="true">·</span>
           <span id="clean-progress" class="metric-text">0% · 0.0 m²</span>
         </div>
-        <div class="feature-badges" id="feature-badges" aria-label="Active robot features"></div>
+        <div class="feature-badges" id="feature-badges" role="group" aria-label="Active robot features"></div>
         <div class="progress-track" aria-hidden="true">
           <div class="progress-fill" id="progress-fill"></div>
         </div>
@@ -43,12 +43,13 @@
 
     <!-- Top-right battery (locked at 100%) + collapsible LiDAR Mini-Map -->
     <aside class="hud-top-right" aria-label="Battery and LiDAR map">
-      <div class="glass-card battery-pill" aria-label="Battery level 100 percent">
+      <div class="glass-card battery-pill">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
           <rect x="2" y="7" width="17" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2" />
           <rect x="4.5" y="9.5" width="12" height="5" rx="1" fill="currentColor" />
           <path d="M21 10v4" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
         </svg>
+        <span class="visually-hidden">Battery </span>
         <span class="battery-value">100%</span>
       </div>
 
@@ -125,12 +126,15 @@
 
           <div class="control-group utility-group" role="group" aria-label="Simulation options">
             <button type="button" class="util-btn" id="btn-reset">Reset Mess</button>
-            <button type="button" class="util-btn speed-btn" id="btn-speed" aria-label="Simulation speed 1x. Click to cycle speed">1×</button>
+            <button type="button" class="util-btn speed-btn" id="btn-speed" aria-label="1× simulation speed">1×</button>
             <button type="button" class="util-btn" id="btn-lidar" aria-pressed="false">LiDAR Rays</button>
-            <button type="button" class="util-btn" id="btn-sound" aria-pressed="true" aria-label="Sound on. Click to mute">
+            <button type="button" class="util-btn" id="btn-sound" aria-pressed="true">
               <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" id="sound-icon">
                 <path d="M2.5 6h2.8l3.5-3v10l-3.5-3H2.5V6z" fill="currentColor" />
-                <path d="M11.3 5.2a4 4 0 0 1 0 5.6M13.2 3.3a6.5 6.5 0 0 1 0 9.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                <g id="sound-waves">
+                  <path d="M11.3 5.2a4 4 0 0 1 0 5.6M13.2 3.3a6.5 6.5 0 0 1 0 9.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                </g>
+                <path id="sound-mute-slash" d="M11 5.5l4 5M15 5.5l-4 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" style="display:none" />
               </svg>
               <span>Sound</span>
             </button>

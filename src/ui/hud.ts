@@ -57,16 +57,33 @@ export class HudController {
   private readonly btnSound = document.getElementById('btn-sound') as HTMLButtonElement;
   private readonly btnMinimapToggle = document.getElementById('btn-minimap-toggle') as HTMLButtonElement;
   private readonly minimapBody = document.getElementById('minimap-body')!;
+  private readonly soundWaves = document.getElementById('sound-waves') as SVGElement | null;
+  private readonly soundMuteSlash = document.getElementById('sound-mute-slash') as SVGElement | null;
   private readonly viewButtons: HTMLButtonElement[];
 
   private lastBadgeKey = '';
   private lastAnnouncedState = '';
-  private isMinimapOpen = true;
+  private lastState = '';
+  private lastStatusText = '';
+  private lastCleanProgress = '';
+  private lastWidthStr = '';
+  private lastStartText = '';
+  private lastCanStart: boolean | null = null;
+  private lastCanPause: boolean | null = null;
+  private lastCanHome: boolean | null = null;
+  private isMinimapOpen: boolean;
 
   constructor(callbacks: HudCallbacks) {
     this.viewButtons = Array.from(
       document.querySelectorAll<HTMLButtonElement>('.view-btn'),
     );
+
+    this.isMinimapOpen = !window.matchMedia('(max-width: 640px)').matches;
+    this.btnMinimapToggle.setAttribute(
+      'aria-expanded',
+      String(this.isMinimapOpen),
+    );
+    this.minimapBody.hidden = !this.isMinimapOpen;
 
     this.btnStart.addEventListener('click', () => {
       if (this.btnStart.getAttribute('aria-disabled') === 'true') return;
@@ -114,10 +131,7 @@ export class HudController {
 
   public setSpeed(speed: SpeedMultiplier): void {
     this.btnSpeed.textContent = `${speed}×`;
-    this.btnSpeed.setAttribute(
-      'aria-label',
-      `Simulation speed ${speed}x. Click to cycle speed`,
-    );
+    this.btnSpeed.setAttribute('aria-label', `${speed}× simulation speed`);
   }
 
   public setLidarRaysVisible(visible: boolean): void {
@@ -126,12 +140,12 @@ export class HudController {
 
   public setSoundEnabled(enabled: boolean): void {
     this.btnSound.setAttribute('aria-pressed', String(enabled));
-    this.btnSound.setAttribute(
-      'aria-label',
-      enabled ? 'Sound on. Click to mute' : 'Sound muted. Click to unmute',
-    );
-    const label = this.btnSound.querySelector('span');
-    if (label) label.textContent = enabled ? 'Sound' : 'Muted';
+    if (this.soundWaves) {
+      this.soundWaves.style.display = enabled ? '' : 'none';
+    }
+    if (this.soundMuteSlash) {
+      this.soundMuteSlash.style.display = enabled ? 'none' : '';
+    }
   }
 
   public announce(message: string): void {
@@ -142,13 +156,29 @@ export class HudController {
   }
 
   public update(snapshot: SimSnapshot): void {
-    this.statusDot.dataset.state = snapshot.state;
+    if (snapshot.state !== this.lastState) {
+      this.lastState = snapshot.state;
+      this.statusDot.dataset.state = snapshot.state;
+    }
+
     const label = formatStateLabel(snapshot);
-    this.statusText.textContent = label;
+    if (label !== this.lastStatusText) {
+      this.lastStatusText = label;
+      this.statusText.textContent = label;
+    }
 
     const pct = Math.round(snapshot.cleanedPercent);
-    this.cleanProgress.textContent = `${pct}% · ${snapshot.cleanedM2.toFixed(1)} m²`;
-    this.progressFill.style.width = `${Math.min(100, snapshot.cleanedPercent).toFixed(1)}%`;
+    const progressText = `${pct}% · ${snapshot.cleanedM2.toFixed(1)} m²`;
+    if (progressText !== this.lastCleanProgress) {
+      this.lastCleanProgress = progressText;
+      this.cleanProgress.textContent = progressText;
+    }
+
+    const widthStr = `${Math.min(100, snapshot.cleanedPercent).toFixed(1)}%`;
+    if (widthStr !== this.lastWidthStr) {
+      this.lastWidthStr = widthStr;
+      this.progressFill.style.width = widthStr;
+    }
 
     // Update Start / Pause / Home disabled states (keeping focusable with aria-disabled)
     const canStart =
@@ -164,13 +194,26 @@ export class HudController {
       snapshot.state === 'CLEANING' ||
       snapshot.state === 'PAUSED';
 
-    this.btnStart.setAttribute('aria-disabled', String(!canStart));
-    this.btnPause.setAttribute('aria-disabled', String(!canPause));
-    this.btnHome.setAttribute('aria-disabled', String(!canHome));
+    if (canStart !== this.lastCanStart) {
+      this.lastCanStart = canStart;
+      this.btnStart.setAttribute('aria-disabled', String(!canStart));
+    }
+    if (canPause !== this.lastCanPause) {
+      this.lastCanPause = canPause;
+      this.btnPause.setAttribute('aria-disabled', String(!canPause));
+    }
+    if (canHome !== this.lastCanHome) {
+      this.lastCanHome = canHome;
+      this.btnHome.setAttribute('aria-disabled', String(!canHome));
+    }
 
-    const startSpan = this.btnStart.querySelector('span');
-    if (startSpan) {
-      startSpan.textContent = snapshot.state === 'PAUSED' ? 'Resume' : 'Start';
+    const startLabel = snapshot.state === 'PAUSED' ? 'Resume' : 'Start';
+    if (startLabel !== this.lastStartText) {
+      this.lastStartText = startLabel;
+      const startSpan = this.btnStart.querySelector('span');
+      if (startSpan) {
+        startSpan.textContent = startLabel;
+      }
     }
 
     // Update active hardware feature badges without thrashing DOM
