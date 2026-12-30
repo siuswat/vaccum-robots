@@ -345,6 +345,7 @@ export class DreameRobotMesh {
     );
     this.lidarRays = new THREE.LineSegments(lidarGeo, lidarMat);
     this.lidarRays.visible = false;
+    this.lidarRays.frustumCulled = false;
     this.group.add(this.lidarRays);
   }
 

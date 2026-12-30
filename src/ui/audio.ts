@@ -18,32 +18,52 @@ export class SoundEngine {
 
   public unlock(): void {
     if (this.unlocked || typeof window === 'undefined') return;
-    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AC) return;
+    try {
+      const AC =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AC) return;
 
-    this.ctx = new AC();
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      this.ctx = new AC();
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume();
+      }
+
+      // Soft continuous vacuum turbine hum
+      this.humOsc = this.ctx.createOscillator();
+      this.humOsc.type = 'sawtooth';
+      this.humOsc.frequency.value = 88;
+
+      this.humFilter = this.ctx.createBiquadFilter();
+      this.humFilter.type = 'lowpass';
+      this.humFilter.frequency.value = 180;
+      this.humFilter.Q.value = 1.4;
+
+      this.humGain = this.ctx.createGain();
+      this.humGain.gain.value = 0;
+
+      this.humOsc.connect(this.humFilter);
+      this.humFilter.connect(this.humGain);
+      this.humGain.connect(this.ctx.destination);
+      this.humOsc.start();
+      this.unlocked = true;
+    } catch {
+      // Audio unavailable or blocked by browser policy; keep simulation silent
     }
+  }
 
-    // Soft continuous vacuum turbine hum
-    this.humOsc = this.ctx.createOscillator();
-    this.humOsc.type = 'sawtooth';
-    this.humOsc.frequency.value = 88;
-
-    this.humFilter = this.ctx.createBiquadFilter();
-    this.humFilter.type = 'lowpass';
-    this.humFilter.frequency.value = 180;
-    this.humFilter.Q.value = 1.4;
-
-    this.humGain = this.ctx.createGain();
-    this.humGain.gain.value = 0;
-
-    this.humOsc.connect(this.humFilter);
-    this.humFilter.connect(this.humGain);
-    this.humGain.connect(this.ctx.destination);
-    this.humOsc.start();
-    this.unlocked = true;
+  public setPageVisible(visible: boolean): void {
+    if (!this.ctx) return;
+    try {
+      if (!visible && this.ctx.state === 'running') {
+        void this.ctx.suspend();
+      } else if (visible && this.enabled && this.ctx.state === 'suspended') {
+        void this.ctx.resume();
+      }
+    } catch {
+      // Ignore state transition errors on restricted audio contexts
+    }
   }
 
   public setEnabled(enabled: boolean): void {

@@ -171,7 +171,7 @@ export class RobotController {
     this.dockingAligning = false;
     this.undockRotating = false;
     this.detourRetries = 0;
-      this.detourRemaining = 0;
+    this.detourRemaining = 0;
     this.homeRetries = 0;
 
     if (fromState === 'UNDOCKING' && this.pose.z < 0.72) {
@@ -403,7 +403,7 @@ export class RobotController {
           this.dockingAligning = false;
           this.homeRetries = 0;
           this.detourRetries = 0;
-      this.detourRemaining = 0;
+          this.detourRemaining = 0;
           this.linearSpeed = 0;
           this.angularSpeed = 0;
           transitionEvent = 'docked';
@@ -446,7 +446,7 @@ export class RobotController {
             }));
             this.waypointIndex = 0;
             this.detourRetries = 0;
-      this.detourRemaining = 0;
+            this.detourRemaining = 0;
           } else {
             this.homeRetries = 0;
             this.state = 'DOCKING';

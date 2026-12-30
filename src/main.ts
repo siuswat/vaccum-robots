@@ -83,7 +83,14 @@ const hud = new HudController({
 
 // Keyboard shortcuts: Space (Start/Pause), H (Home), 1-5 (camera views)
 window.addEventListener('keydown', (e) => {
-  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+  if (
+    e.metaKey ||
+    e.ctrlKey ||
+    e.altKey ||
+    e.repeat ||
+    e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLTextAreaElement
+  ) {
     return;
   }
 
@@ -104,7 +111,13 @@ window.addEventListener('keydown', (e) => {
       sound.playChime('home');
       hud.announce('Returning to PowerDock base.');
     }
-  } else if (e.code === 'Space' && !(e.target instanceof HTMLButtonElement)) {
+  } else if (
+    e.code === 'Space' &&
+    !(
+      e.target instanceof HTMLButtonElement &&
+      e.target.getAttribute('aria-disabled') !== 'true'
+    )
+  ) {
     e.preventDefault();
     sound.unlock();
     const snap = controller.getSnapshot();
@@ -119,6 +132,12 @@ window.addEventListener('keydown', (e) => {
     }
   }
 });
+
+// Suspend/resume Web Audio when tab visibility changes
+const onVisibilityChange = () => {
+  sound.setPageVisible(document.visibilityState !== 'hidden');
+};
+document.addEventListener('visibilitychange', onVisibilityChange);
 
 // Resize handler
 const onResize = () => sceneManager.resize();
@@ -153,6 +172,7 @@ sceneManager.render();
 let lastTime = performance.now();
 let minimapAccum = 0;
 let rafId = 0;
+let lastSideBrushPos = { x: initialSnap.pose.x, z: initialSnap.pose.z };
 
 function tick(now: number): void {
   rafId = requestAnimationFrame(tick);
@@ -170,27 +190,23 @@ function tick(now: number): void {
 
   if (transitionEvent === 'docked') {
     sound.playChime('docked');
+  } else if (transitionEvent === 'finished') {
+    sound.playChime('home');
+    hud.announce('Cleaning complete. Returning to PowerDock.');
   }
 
   if (cleanEvent) {
     sceneManager.floorCleaning.applyClean(cleanEvent);
+    lastSideBrushPos = cleanEvent.sideBrushPos;
+  } else {
+    lastSideBrushPos = snapshot.pose;
   }
-
-  // Side brush world tip for suction arc
-  const bx =
-    snapshot.pose.x +
-    (-0.105 - snapshot.actuators.sideBrushExtend) * Math.cos(snapshot.pose.yaw) +
-    (0.095 + snapshot.actuators.sideBrushExtend * 0.35) * Math.sin(snapshot.pose.yaw);
-  const bz =
-    snapshot.pose.z -
-    (-0.105 - snapshot.actuators.sideBrushExtend) * Math.sin(snapshot.pose.yaw) +
-    (0.095 + snapshot.actuators.sideBrushExtend * 0.35) * Math.cos(snapshot.pose.yaw);
 
   sceneManager.floorCleaning.update(
     rawDt * snapshot.speedMultiplier,
     snapshot.state === 'PAUSED',
     snapshot.pose,
-    { x: bx, z: bz },
+    lastSideBrushPos,
     snapshot.state === 'CLEANING',
   );
   sceneManager.robot.update(snapshot);
@@ -222,6 +238,7 @@ rafId = requestAnimationFrame(tick);
 
 window.addEventListener('beforeunload', () => {
   cancelAnimationFrame(rafId);
+  document.removeEventListener('visibilitychange', onVisibilityChange);
   window.removeEventListener('resize', onResize);
   sound.dispose();
   sceneManager.dispose();

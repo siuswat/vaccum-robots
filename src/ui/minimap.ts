@@ -86,12 +86,24 @@ export class MiniMapRenderer {
     ctx.drawImage(this.offscreen, 0, 0, w, h);
     ctx.imageSmoothingEnabled = true;
 
-    // Subtle dashed rug outlines
+    // Subtle dashed rug outlines (only after LiDAR discovers part of the rug)
     ctx.save();
     ctx.strokeStyle = 'rgba(130, 120, 102, 0.45)';
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 2]);
     for (const rug of RUGS) {
+      const minCell = this.grid.worldToCell(rug.rect.minX, rug.rect.minZ);
+      const maxCell = this.grid.worldToCell(rug.rect.maxX, rug.rect.maxZ);
+      let seen = false;
+      for (let cz = minCell.cz; cz <= maxCell.cz && !seen; cz++) {
+        for (let cx = minCell.cx; cx <= maxCell.cx; cx++) {
+          if (this.grid.inBounds(cx, cz) && discoveredGrid[cz * cols + cx] > 0) {
+            seen = true;
+            break;
+          }
+        }
+      }
+      if (!seen) continue;
       ctx.strokeRect(
         rug.rect.minX * sx,
         rug.rect.minZ * sy,

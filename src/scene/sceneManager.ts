@@ -19,6 +19,8 @@ export class SceneManager {
 
   private readonly pmremGenerator: THREE.PMREMGenerator;
   private readonly envRT: THREE.WebGLRenderTarget;
+  private readonly backdropGeo: THREE.PlaneGeometry;
+  private readonly backdropMat: THREE.MeshStandardMaterial;
   private readonly canvas: HTMLCanvasElement;
 
   constructor(canvas: HTMLCanvasElement, grid: OccupancyGrid) {
@@ -74,13 +76,13 @@ export class SceneManager {
     this.scene.add(fill);
 
     // Soft architectural ground studio backdrop far below slab
-    const backdropGeo = new THREE.PlaneGeometry(80, 80);
-    const backdropMat = new THREE.MeshStandardMaterial({
+    this.backdropGeo = new THREE.PlaneGeometry(80, 80);
+    this.backdropMat = new THREE.MeshStandardMaterial({
       color: '#d8e0e8',
       roughness: 1.0,
       metalness: 0.0,
     });
-    const backdrop = new THREE.Mesh(backdropGeo, backdropMat);
+    const backdrop = new THREE.Mesh(this.backdropGeo, this.backdropMat);
     backdrop.rotation.x = -Math.PI / 2;
     backdrop.position.set(APARTMENT_WIDTH / 2, -0.17, APARTMENT_DEPTH / 2);
     backdrop.receiveShadow = true;
@@ -125,6 +127,8 @@ export class SceneManager {
     this.floorCleaning.dispose();
     this.powerDock.dispose();
     this.robot.dispose();
+    this.backdropGeo.dispose();
+    this.backdropMat.dispose();
     this.envRT.dispose();
     this.pmremGenerator.dispose();
     this.renderer.dispose();

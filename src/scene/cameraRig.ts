@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { DOCK_CONFIG } from '../simulation/apartmentLayout';
 import { OccupancyGrid } from '../simulation/occupancyGrid';
 import {
   APARTMENT_DEPTH,
@@ -109,6 +110,16 @@ export class CameraRig {
     }
   }
 
+  private isInDockZone(snapshot: SimSnapshot): boolean {
+    return (
+      snapshot.state === 'DOCKED_IDLE' ||
+      snapshot.state === 'DOCKING' ||
+      snapshot.state === 'DOCK_MAINTENANCE' ||
+      snapshot.state === 'UNDOCKING' ||
+      (snapshot.state === 'PAUSED' && snapshot.pausedFromState === 'UNDOCKING')
+    );
+  }
+
   private computeDesiredPose(
     view: CameraViewId,
     snapshot: SimSnapshot,
@@ -120,10 +131,7 @@ export class CameraRig {
     const fwdZ = Math.cos(yaw);
     const rightX = -Math.cos(yaw);
     const rightZ = Math.sin(yaw);
-    const isDockedOrDocking =
-      snapshot.state === 'DOCKED_IDLE' ||
-      snapshot.state === 'DOCKING' ||
-      snapshot.state === 'DOCK_MAINTENANCE';
+    const inDockZone = this.isInDockZone(snapshot);
 
     if (view === 'orbit') {
       outPos.copy(this.savedOrbitPos);
@@ -138,10 +146,10 @@ export class CameraRig {
     }
 
     if (view === 'follow') {
-      if (isDockedOrDocking) {
+      if (inDockZone) {
         // Open Living Room front-side 3/4 view showing PowerDock, robot & wash steam
-        outPos.set(x + 0.56, 0.58, z + 0.96);
-        outTarget.set(x, 0.16, z - 0.04);
+        outPos.set(DOCK_CONFIG.x + 0.56, 0.58, DOCK_CONFIG.dockedPose.z + 0.96);
+        outTarget.set(x, 0.14, Math.max(z - 0.04, 0.36));
         return;
       }
       const desiredBack = 1.32;
@@ -167,9 +175,9 @@ export class CameraRig {
     }
 
     // 'edge': Grazing macro view cleanly inside walls & PowerDock
-    if (isDockedOrDocking) {
-      outPos.set(x + 0.44, 0.24, z + 0.56);
-      outTarget.set(x - 0.04, 0.08, z + 0.02);
+    if (inDockZone) {
+      outPos.set(DOCK_CONFIG.x + 0.44, 0.26, DOCK_CONFIG.dockedPose.z + 0.62);
+      outTarget.set(x - 0.03, 0.08, z + 0.02);
       return;
     }
     const offX = rightX * 0.34 - fwdX * 0.5;
@@ -196,6 +204,16 @@ export class CameraRig {
     robotZ: number,
     pos: THREE.Vector3,
   ): void {
+    const startCell = this.grid.worldToCell(robotX, robotZ);
+    if (
+      !this.grid.inBounds(startCell.cx, startCell.cz) ||
+      this.grid.cameraBlocked[startCell.cz * this.grid.cols + startCell.cx] === 1
+    ) {
+      pos.x = THREE.MathUtils.clamp(pos.x, 0.16, APARTMENT_WIDTH - 0.16);
+      pos.z = THREE.MathUtils.clamp(pos.z, 0.16, APARTMENT_DEPTH - 0.16);
+      return;
+    }
+
     const dx = pos.x - robotX;
     const dz = pos.z - robotZ;
     const dist = Math.hypot(dx, dz);
@@ -267,7 +285,10 @@ export class CameraRig {
 
     this.smoothedPos.lerp(this.tmpPos, kPos);
     this.smoothedTarget.lerp(this.tmpTarget, kTgt);
-    if (this.activeView === 'follow' || this.activeView === 'edge') {
+    if (
+      (this.activeView === 'follow' || this.activeView === 'edge') &&
+      !this.isInDockZone(snapshot)
+    ) {
       this.clampCameraInsideWalls(snapshot.pose.x, snapshot.pose.z, this.smoothedPos);
     }
     this.camera.position.copy(this.smoothedPos);

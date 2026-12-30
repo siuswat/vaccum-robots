@@ -45,8 +45,14 @@ function makeRounded(
 export class ApartmentScene {
   public readonly group = new THREE.Group();
   private readonly disposables: Array<{ dispose: () => void }> = [];
-  private readonly northFadeMats: THREE.MeshStandardMaterial[] = [];
-  private readonly westFadeMats: THREE.MeshStandardMaterial[] = [];
+  private readonly northFadeMats: Array<{
+    mat: THREE.Material & { opacity: number; depthWrite: boolean };
+    baseOpacity: number;
+  }> = [];
+  private readonly westFadeMats: Array<{
+    mat: THREE.Material & { opacity: number; depthWrite: boolean };
+    baseOpacity: number;
+  }> = [];
   private northOpacity = 1;
   private westOpacity = 1;
 
@@ -79,17 +85,17 @@ export class ApartmentScene {
     this.group.add(slab);
 
     // Warm Scandinavian oak plank floor across Living, Dining, Bedroom, Hallway
-    const oak = createOakFloorTextures(5.2, 4.2);
-    this.track(oak.map);
-    this.track(oak.bumpMap);
-    this.track(oak.roughnessMap);
+    const oakNorthTex = createOakFloorTextures(5.2, 2.3);
+    this.track(oakNorthTex.map);
+    this.track(oakNorthTex.bumpMap);
+    this.track(oakNorthTex.roughnessMap);
 
-    const oakMat = this.track(
+    const oakNorthMat = this.track(
       new THREE.MeshStandardMaterial({
-        map: oak.map,
-        bumpMap: oak.bumpMap,
+        map: oakNorthTex.map,
+        bumpMap: oakNorthTex.bumpMap,
         bumpScale: 0.008,
-        roughnessMap: oak.roughnessMap,
+        roughnessMap: oakNorthTex.roughnessMap,
         roughness: 0.56,
         metalness: 0.02,
       }),
@@ -97,15 +103,31 @@ export class ApartmentScene {
 
     // Main oak expanse (north wing 0..9.6 x 0..4.2)
     const oakNorthGeo = this.track(new THREE.PlaneGeometry(9.6, 4.2));
-    const oakNorth = new THREE.Mesh(oakNorthGeo, oakMat);
+    const oakNorth = new THREE.Mesh(oakNorthGeo, oakNorthMat);
     oakNorth.rotation.x = -Math.PI / 2;
     oakNorth.position.set(4.8, 0, 2.1);
     oakNorth.receiveShadow = true;
     this.group.add(oakNorth);
 
-    // South-west oak expanse (Bedroom + Hallway 0..5.6 x 4.2..7.6)
+    // South-west oak expanse (Bedroom + Hallway 0..5.6 x 4.2..7.6) with matched plank scale
+    const oakSWTex = createOakFloorTextures(3.03, 1.86);
+    this.track(oakSWTex.map);
+    this.track(oakSWTex.bumpMap);
+    this.track(oakSWTex.roughnessMap);
+
+    const oakSWMat = this.track(
+      new THREE.MeshStandardMaterial({
+        map: oakSWTex.map,
+        bumpMap: oakSWTex.bumpMap,
+        bumpScale: 0.008,
+        roughnessMap: oakSWTex.roughnessMap,
+        roughness: 0.56,
+        metalness: 0.02,
+      }),
+    );
+
     const oakSWGeo = this.track(new THREE.PlaneGeometry(5.6, 3.4));
-    const oakSW = new THREE.Mesh(oakSWGeo, oakMat);
+    const oakSW = new THREE.Mesh(oakSWGeo, oakSWMat);
     oakSW.rotation.x = -Math.PI / 2;
     oakSW.position.set(2.8, 0, 5.9);
     oakSW.receiveShadow = true;
@@ -201,6 +223,18 @@ export class ApartmentScene {
     }
   }
 
+  private registerFadeMat(
+    wall: WallSegment,
+    mat: THREE.Material & { opacity: number; depthWrite: boolean },
+    baseOpacity = 1,
+  ): void {
+    if (wall.fadeGroup === 'north') {
+      this.northFadeMats.push({ mat, baseOpacity });
+    } else if (wall.fadeGroup === 'west') {
+      this.westFadeMats.push({ mat, baseOpacity });
+    }
+  }
+
   private makeWallMat(
     wall: WallSegment,
     color = '#e8e1d5',
@@ -215,28 +249,13 @@ export class ApartmentScene {
         opacity: 1,
       }),
     );
-    if (wall.fadeGroup === 'north') this.northFadeMats.push(mat);
-    if (wall.fadeGroup === 'west') this.westFadeMats.push(mat);
+    this.registerFadeMat(wall, mat, 1);
     return mat;
   }
 
   private buildWalls(): void {
     const baseboardColor = '#fbfaf7';
     const trimColor = '#e9e4da';
-    const frameMat = this.track(
-      new THREE.MeshStandardMaterial({ color: '#e6e2da', roughness: 0.55 }),
-    );
-    const glassMat = this.track(
-      new THREE.MeshPhysicalMaterial({
-        color: '#dfeeff',
-        emissive: '#fff4df',
-        emissiveIntensity: 0.55,
-        transparent: true,
-        opacity: 0.42,
-        roughness: 0.06,
-        metalness: 0.0,
-      }),
-    );
 
     for (const wall of WALLS) {
       const w = wall.rect.maxX - wall.rect.minX;
@@ -247,6 +266,29 @@ export class ApartmentScene {
 
       const alongX = w >= d;
       if (wall.windows && wall.windows.length > 0) {
+        const frameMat = this.track(
+          new THREE.MeshStandardMaterial({
+            color: '#e6e2da',
+            roughness: 0.55,
+            transparent: Boolean(wall.fadeGroup),
+            opacity: 1,
+          }),
+        );
+        const glassMat = this.track(
+          new THREE.MeshPhysicalMaterial({
+            color: '#dfeeff',
+            emissive: '#fff4df',
+            emissiveIntensity: 0.55,
+            transparent: true,
+            opacity: 0.42,
+            depthWrite: false,
+            roughness: 0.06,
+            metalness: 0.0,
+          }),
+        );
+        this.registerFadeMat(wall, frameMat, 1);
+        this.registerFadeMat(wall, glassMat, 0.42);
+
         // Construct solid wall piers + window sills + headers around sunlit cutouts
         const totalLen = alongX ? w : d;
         const thick = alongX ? d : w;
@@ -844,10 +886,15 @@ export class ApartmentScene {
     for (const kId of ['kitchen-east', 'kitchen-south']) {
       const k = OBSTACLES.find((o) => o.id === kId)!;
       if (k.shape === 'rect') {
-        const w = k.rect.maxX - k.rect.minX;
-        const d = k.rect.maxZ - k.rect.minZ;
-        const cx = (k.rect.minX + k.rect.maxX) / 2;
-        const cz = (k.rect.minZ + k.rect.maxZ) / 2;
+        const minX = k.rect.minX;
+        const maxX = k.rect.maxX;
+        // Start east counter south of the tall fridge (which extends to z=4.97)
+        const minZ = kId === 'kitchen-east' ? 4.98 : k.rect.minZ;
+        const maxZ = k.rect.maxZ;
+        const w = maxX - minX;
+        const d = maxZ - minZ;
+        const cx = (minX + maxX) / 2;
+        const cz = (minZ + maxZ) / 2;
 
         // Recessed toe-kick
         const kick = makeRounded(w - 0.06, 0.1, d - 0.06, 0.006, charcoalMat);
@@ -857,9 +904,11 @@ export class ApartmentScene {
         const cab = makeRounded(w, 0.76, d, 0.012, cabinetLowerMat);
         cab.position.set(cx, 0.48, cz);
         this.group.add(cab);
-        // Quartz countertop overhang
-        const top = makeRounded(w + 0.02, 0.04, d + 0.02, 0.008, quartzMat);
-        top.position.set(cx, 0.88, cz);
+        // Quartz countertop overhang (south counter ends flush at east quartz edge x=8.94)
+        const topW = kId === 'kitchen-south' ? w : w + 0.02;
+        const topX = kId === 'kitchen-south' ? cx - 0.01 : cx;
+        const top = makeRounded(topW, 0.04, d + 0.02, 0.008, quartzMat);
+        top.position.set(topX, 0.88, cz);
         this.group.add(top);
       }
     }
@@ -954,13 +1003,15 @@ export class ApartmentScene {
     this.northOpacity += (targetNorth - this.northOpacity) * k;
     this.westOpacity += (targetWest - this.westOpacity) * k;
 
-    for (const m of this.northFadeMats) {
-      m.opacity = this.northOpacity;
-      m.depthWrite = this.northOpacity > 0.6;
+    for (const entry of this.northFadeMats) {
+      const op = entry.baseOpacity * this.northOpacity;
+      entry.mat.opacity = op;
+      entry.mat.depthWrite = op > 0.6;
     }
-    for (const m of this.westFadeMats) {
-      m.opacity = this.westOpacity;
-      m.depthWrite = this.westOpacity > 0.6;
+    for (const entry of this.westFadeMats) {
+      const op = entry.baseOpacity * this.westOpacity;
+      entry.mat.opacity = op;
+      entry.mat.depthWrite = op > 0.6;
     }
   }
 

@@ -44,6 +44,7 @@ export class FloorCleaningLayer {
   private readonly wetTex: THREE.CanvasTexture;
   private wetDirty = false;
   private wetFadeTimer = 0;
+  private wetRemainingSec = 0;
 
   private readonly dustMesh: THREE.InstancedMesh;
   private readonly crumbMesh: THREE.InstancedMesh;
@@ -157,6 +158,7 @@ export class FloorCleaningLayer {
     this.wetDirty = true;
     this.dirtDirty = true;
     this.wetFadeTimer = 0;
+    this.wetRemainingSec = 0;
 
     this.spawnParticles(this.dustItems, 280, (r) => r === 'living' || r === 'bedroom' || r === 'hallway');
     this.spawnParticles(this.crumbItems, 260, (r) => r === 'dining' || r === 'kitchen' || r === 'living');
@@ -346,6 +348,7 @@ export class FloorCleaningLayer {
       paintPad(ev.mopRightPos);
       wCtx.restore();
       this.wetDirty = true;
+      this.wetRemainingSec = 20.0;
     }
   }
 
@@ -356,14 +359,19 @@ export class FloorCleaningLayer {
     sideBrushPos: Vec2,
     isCleaning: boolean,
   ): void {
-    // Gradually evaporate wet-mop sheen over ~20 seconds (paused while PAUSED!)
-    if (!isPaused) {
+    // Evaporate wet-mop sheen to complete dryness over ~20 s (stops GPU uploads once dry)
+    if (!isPaused && this.wetRemainingSec > 0) {
+      this.wetRemainingSec = Math.max(0, this.wetRemainingSec - dt);
       this.wetFadeTimer += dt;
-      if (this.wetFadeTimer >= 0.14) {
+      if (this.wetRemainingSec <= 0) {
+        this.wetCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
         this.wetFadeTimer = 0;
+        this.wetDirty = true;
+      } else if (this.wetFadeTimer >= 0.25) {
+        this.wetFadeTimer -= 0.25;
         const wCtx = this.wetCtx;
         wCtx.globalCompositeOperation = 'destination-out';
-        wCtx.fillStyle = 'rgba(0,0,0,0.014)';
+        wCtx.fillStyle = 'rgba(0,0,0,0.065)';
         wCtx.fillRect(0, 0, CANVAS_W, CANVAS_H);
         wCtx.globalCompositeOperation = 'source-over';
         this.wetDirty = true;
@@ -419,6 +427,9 @@ export class FloorCleaningLayer {
   }
 
   public dispose(): void {
+    this.dustMesh.dispose();
+    this.crumbMesh.dispose();
+    this.hairMesh.dispose();
     for (const item of this.disposables) {
       item.dispose();
     }
